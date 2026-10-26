@@ -1,0 +1,622 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum DataScope {
+  ALL
+  DEPARTMENT
+  SELF
+}
+
+model Department {
+  rdProjects RdProject[]
+  tasks EmployeeTask[]
+  reports WorkReport[]
+  businessDocuments BusinessDocument[]
+  id        String       @id @default(uuid())
+  name      String
+  parentId  String?
+  parent    Department?  @relation("DepartmentTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children  Department[] @relation("DepartmentTree")
+  active    Boolean      @default(true)
+  employees Employee[]
+  customers Customer[]
+  suppliers Supplier[]
+  products  Product[]
+  createdAt DateTime     @default(now())
+}
+
+model Position {
+  id        String     @id @default(uuid())
+  name      String     @unique
+  active    Boolean    @default(true)
+  employees Employee[]
+}
+
+model Employee {
+  rdProjects RdProject[]
+  rdTasks RdTask[]
+  assignedTasks EmployeeTask[]
+  responsibleDocuments BusinessDocument[]
+  id           String     @id @default(uuid())
+  employeeNo   String     @unique
+  name         String
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  positionId   String?
+  position     Position?  @relation(fields: [positionId], references: [id], onDelete: Restrict)
+  active       Boolean    @default(true)
+  user         User?
+  createdAt    DateTime   @default(now())
+  @@index([departmentId, active])
+}
+
+model User {
+  rdProjects RdProject[]
+  plmFiles PlmFile[]
+  resetRequest PasswordResetRequest?
+  resetTokens PasswordResetToken[] @relation("ResetTarget")
+  issuedResetTokens PasswordResetToken[] @relation("ResetIssuer")
+  assignedByTasks EmployeeTask[]
+  workReports WorkReport[]
+  taskComments TaskComment[]
+  businessDocuments BusinessDocument[]
+  id                 String    @id @default(uuid())
+  username           String    @unique
+  passwordHash       String
+  enabled            Boolean   @default(true)
+  mustChangePassword Boolean   @default(true)
+  employeeId         String    @unique
+  employee           Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  roles              UserRole[]
+  sessions           Session[]
+  customers          Customer[]
+  suppliers          Supplier[]
+  products           Product[]
+  productVersions    ProductVersion[]
+  attachments        Attachment[]
+  createdAt          DateTime  @default(now())
+}
+
+enum ResetRequestStatus {
+  PENDING
+  ISSUED
+  RESOLVED
+  DISMISSED
+}
+
+model PasswordResetRequest {
+  id String @id @default(uuid())
+  userId String @unique
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  status ResetRequestStatus @default(PENDING)
+  requestedAt DateTime @default(now())
+  handledAt DateTime?
+  @@index([status, requestedAt])
+}
+
+model PasswordResetToken {
+  id String @id @default(uuid())
+  tokenHash String @unique
+  userId String
+  user User @relation("ResetTarget", fields: [userId], references: [id], onDelete: Restrict)
+  issuedById String
+  issuedBy User @relation("ResetIssuer", fields: [issuedById], references: [id], onDelete: Restrict)
+  credentialDigest String
+  expiresAt DateTime
+  usedAt DateTime?
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId, expiresAt])
+}
+
+model Role {
+  id          String           @id @default(uuid())
+  code        String           @unique
+  name        String
+  scope       DataScope
+  builtIn     Boolean          @default(false)
+  users       UserRole[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  code  String           @id
+  name  String
+  roles RolePermission[]
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  @@id([userId, roleId])
+}
+
+model RolePermission {
+  roleId         String
+  permissionCode String
+  scopeOverride  DataScope?
+  role           Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission     Permission @relation(fields: [permissionCode], references: [code], onDelete: Restrict)
+  @@id([roleId, permissionCode])
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  csrfToken String
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model LoginRateLimit {
+  key         String   @id
+  attempts    Int
+  windowStart DateTime
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String?
+  action    String
+  targetId  String?
+  outcome   String
+  details   Json?
+  ip        String?
+  createdAt DateTime @default(now())
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+}
+
+model BootstrapState {
+  id          String   @id
+  completedAt DateTime @default(now())
+}
+
+enum SupplierCategory {
+  MATERIAL
+  OUTSOURCE
+  SERVICE
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ProductionMode {
+  MTO
+  MTS
+}
+
+enum ProductBusinessType {
+  CUSTOM_PROCESSING
+  CUSTOMER_MATERIAL
+  OWN_PRODUCT
+}
+
+model Customer {
+  salesDocuments BusinessDocument[]
+  id              String     @id @default(uuid())
+  code            String     @unique
+  name            String
+  contact         String
+  phone           String
+  address         String
+  paymentTerms    String
+  active          Boolean    @default(true)
+  revision        Int        @default(1)
+  departmentId    String
+  department      Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  createdById     String
+  createdBy       User       @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  attachments     Attachment[]
+  @@index([departmentId, active, createdAt])
+  @@index([createdById])
+}
+
+model Supplier {
+  id              String           @id @default(uuid())
+  code            String           @unique
+  name            String
+  category        SupplierCategory
+  contact         String
+  phone           String
+  qualifications  String
+  reviewStatus    ReviewStatus     @default(PENDING)
+  reviewNote      String?
+  reviewedById    String?
+  active          Boolean          @default(true)
+  revision        Int              @default(1)
+  departmentId    String
+  department      Department       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  createdById     String
+  createdBy       User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  attachments     Attachment[]
+  @@index([departmentId, active, reviewStatus])
+  @@index([createdById])
+}
+
+model Product {
+  id              String              @id @default(uuid())
+  sku             String              @unique
+  name            String
+  specification   String
+  unit            String
+  category        String
+  productionMode  ProductionMode
+  businessType    ProductBusinessType
+  version         String
+  active          Boolean             @default(true)
+  revision        Int                 @default(1)
+  departmentId    String
+  department      Department          @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  createdById     String
+  createdBy       User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  versions        ProductVersion[]
+  @@index([departmentId, active, category])
+  @@index([createdById])
+}
+
+model ProductVersion {
+  componentLines BomLine[]
+  substitutes BomSubstitute[]
+  documentLines DocumentLine[]
+  workOrders BusinessDocument[]
+  id              String              @id @default(uuid())
+  productId       String
+  product         Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  version         String
+  name            String
+  specification   String
+  unit            String
+  category        String
+  productionMode  ProductionMode
+  businessType    ProductBusinessType
+  createdById     String
+  createdBy       User                @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt       DateTime            @default(now())
+  attachments     Attachment[]
+  bomRevisions    BomRevision[]
+  @@unique([productId, version])
+}
+
+model BomRevision {
+  id               String         @id @default(uuid())
+  productVersionId String
+  productVersion   ProductVersion @relation(fields: [productVersionId], references: [id], onDelete: Restrict)
+  version          String
+  projectId        String?
+  project          RdProject? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  status           PlmStatus @default(DRAFT)
+  revision         Int @default(1)
+  notes            String @default("")
+  effectiveFrom    DateTime? @db.Date
+  effectiveTo      DateTime? @db.Date
+  approvedAt       DateTime?
+  lines            BomLine[]
+  files            PlmFile[]
+  workOrders       BusinessDocument[]
+  createdAt        DateTime       @default(now())
+  @@unique([productVersionId, version])
+}
+
+model Attachment {
+  reportId String?
+  report WorkReport? @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  contractVersionId String?
+  contractVersion ContractVersion? @relation(fields: [contractVersionId], references: [id], onDelete: Restrict)
+  id               String          @id @default(uuid())
+  customerId       String?
+  customer         Customer?       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  supplierId       String?
+  supplier         Supplier?       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  productVersionId String?
+  productVersion   ProductVersion? @relation(fields: [productVersionId], references: [id], onDelete: Restrict)
+  originalName     String
+  mimeType         String
+  size             Int
+  sha256           String
+  content          Bytes
+  uploadedById     String
+  uploadedBy       User            @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  createdAt        DateTime        @default(now())
+  @@index([customerId, createdAt])
+  @@index([supplierId, createdAt])
+  @@index([productVersionId, createdAt])
+}
+
+enum DocumentKind {
+  SALES_ORDER
+  CONTRACT
+  STOCK_PLAN
+  WORK_ORDER
+}
+
+enum DocumentStatus {
+  DRAFT
+  CONFIRMED
+  SUBMITTED
+  APPROVED
+  REJECTED
+  RELEASED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+// Common lifecycle/ownership header. Kind-specific invariants are checked by service and SQL CHECKs.
+model BusinessDocument {
+  bomRevisionId String?
+  bomRevision BomRevision? @relation(fields: [bomRevisionId], references: [id], onDelete: Restrict)
+  employeeTasks EmployeeTask[]
+  approvedGood Decimal @default(0) @db.Decimal(18, 4)
+  approvedBad Decimal @default(0) @db.Decimal(18, 4)
+  approvedMinutes Int @default(0)
+  id String @id @default(uuid())
+  code String @unique
+  kind DocumentKind
+  title String
+  status DocumentStatus @default(DRAFT)
+  revision Int @default(1)
+  departmentId String
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  createdById String
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  responsibleId String
+  responsible Employee @relation(fields: [responsibleId], references: [id], onDelete: Restrict)
+  dueDate DateTime @db.Date
+  startDate DateTime? @db.Date
+  customerId String?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  productionMode ProductionMode?
+  totalAmount Decimal @default(0) @db.Decimal(18, 2)
+  notes String @default("")
+  lines DocumentLine[] @relation("DocumentLines")
+  sourceLineId String?
+  sourceLine DocumentLine? @relation("WorkSource", fields: [sourceLineId], references: [id], onDelete: Restrict)
+  productVersionId String?
+  productVersion ProductVersion? @relation(fields: [productVersionId], references: [id], onDelete: Restrict)
+  plannedQuantity Decimal? @db.Decimal(18, 4)
+  orderId String?
+  order BusinessDocument? @relation("ContractOrder", fields: [orderId], references: [id], onDelete: Restrict)
+  contracts BusinessDocument[] @relation("ContractOrder")
+  currentVersion String?
+  contractVersions ContractVersion[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([kind, departmentId, status, createdAt])
+  @@index([sourceLineId, status])
+  @@index([createdById])
+}
+
+enum PlmStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+model RdProject {
+  id String @id @default(uuid())
+  code String @unique
+  name String
+  businessType ProductBusinessType
+  description String @default("")
+  status String @default("ACTIVE")
+  revision Int @default(1)
+  departmentId String
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  responsibleId String
+  responsible Employee @relation(fields: [responsibleId], references: [id], onDelete: Restrict)
+  createdById String
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  dueDate DateTime @db.Date
+  tasks RdTask[]
+  designs BomRevision[]
+  createdAt DateTime @default(now())
+  @@index([departmentId, status, createdAt])
+}
+
+model RdTask {
+  id String @id @default(uuid())
+  projectId String
+  project RdProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  title String
+  description String @default("")
+  assignedToId String
+  assignedTo Employee @relation(fields: [assignedToId], references: [id], onDelete: Restrict)
+  dueDate DateTime @db.Date
+  progress Int @default(0)
+  revision Int @default(1)
+  createdAt DateTime @default(now())
+}
+
+model BomLine {
+  id String @id @default(uuid())
+  bomRevisionId String
+  bomRevision BomRevision @relation(fields: [bomRevisionId], references: [id], onDelete: Restrict)
+  position Int
+  componentVersionId String
+  componentVersion ProductVersion @relation(fields: [componentVersionId], references: [id], onDelete: Restrict)
+  quantity Decimal @db.Decimal(18, 4)
+  notes String @default("")
+  substitutes BomSubstitute[]
+  @@unique([bomRevisionId, position])
+  @@unique([bomRevisionId, componentVersionId])
+}
+
+model BomSubstitute {
+  id String @id @default(uuid())
+  lineId String
+  line BomLine @relation(fields: [lineId], references: [id], onDelete: Restrict)
+  componentVersionId String
+  componentVersion ProductVersion @relation(fields: [componentVersionId], references: [id], onDelete: Restrict)
+  ratio Decimal @db.Decimal(18, 4)
+  reason String
+  @@unique([lineId, componentVersionId])
+}
+
+model PlmFile {
+  id String @id @default(uuid())
+  bomRevisionId String
+  bomRevision BomRevision @relation(fields: [bomRevisionId], references: [id], onDelete: Restrict)
+  documentCode String
+  version String
+  originalName String
+  mimeType String
+  size Int
+  sha256 String
+  content Bytes
+  uploadedById String
+  uploadedBy User @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  @@unique([bomRevisionId, documentCode, version])
+}
+
+enum TaskKind {
+  GENERAL
+  PRODUCTION
+}
+enum TaskStatus {
+  OPEN
+  COMPLETED
+}
+enum ReportKind {
+  DAILY
+  PRODUCTION
+}
+enum ReportStatus {
+  DRAFT
+  SUBMITTED
+  RETURNED
+  APPROVED
+}
+
+model EmployeeTask {
+  id String @id @default(uuid())
+  code String @unique
+  title String
+  instructions String
+  kind TaskKind
+  status TaskStatus @default(OPEN)
+  departmentId String
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  assigneeId String
+  assignee Employee @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+  assignedById String
+  assignedBy User @relation(fields: [assignedById], references: [id], onDelete: Restrict)
+  workOrderId String?
+  workOrder BusinessDocument? @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  dueDate DateTime @db.Date
+  plannedQuantity Decimal? @db.Decimal(18, 4)
+  approvedGood Decimal @default(0) @db.Decimal(18, 4)
+  approvedBad Decimal @default(0) @db.Decimal(18, 4)
+  approvedMinutes Int @default(0)
+  progress Int @default(0)
+  revision Int @default(1)
+  reports WorkReport[]
+  comments TaskComment[]
+  createdAt DateTime @default(now())
+  @@index([departmentId, status, dueDate])
+  @@index([assigneeId, status])
+}
+
+model WorkReport {
+  id String @id @default(uuid())
+  code String @unique
+  kind ReportKind
+  status ReportStatus @default(DRAFT)
+  authorId String
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  departmentId String
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  taskId String?
+  task EmployeeTask? @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  workDate DateTime @db.Date
+  startMinute Int
+  endMinute Int
+  minutes Int
+  content String
+  exception String @default("")
+  completedQuantity Decimal @default(0) @db.Decimal(18, 4)
+  goodQuantity Decimal @default(0) @db.Decimal(18, 4)
+  badQuantity Decimal @default(0) @db.Decimal(18, 4)
+  progress Int @default(0)
+  revision Int @default(1)
+  reviewNote String?
+  reviewedById String?
+  approvedAt DateTime?
+  attachments Attachment[]
+  submissions ReportSubmission[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([authorId, workDate, status])
+  @@index([departmentId, status, workDate])
+}
+
+model ReportSubmission {
+  id String @id @default(uuid())
+  requestKey String @unique
+  reportId String
+  report WorkReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  revision Int
+  snapshot Json
+  createdAt DateTime @default(now())
+  @@unique([reportId, revision])
+}
+
+model TaskComment {
+  id String @id @default(uuid())
+  taskId String
+  task EmployeeTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  authorId String
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  content String
+  createdAt DateTime @default(now())
+  @@index([taskId, createdAt])
+}
+
+model DocumentLine {
+  id String @id @default(uuid())
+  documentId String
+  document BusinessDocument @relation("DocumentLines", fields: [documentId], references: [id], onDelete: Restrict)
+  position Int
+  productVersionId String
+  productVersion ProductVersion @relation(fields: [productVersionId], references: [id], onDelete: Restrict)
+  quantity Decimal @db.Decimal(18, 4)
+  unitPrice Decimal @db.Decimal(18, 4)
+  amount Decimal @db.Decimal(18, 2)
+  workOrders BusinessDocument[] @relation("WorkSource")
+  @@unique([documentId, position])
+}
+
+model ContractVersion {
+  id String @id @default(uuid())
+  documentId String
+  document BusinessDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  version String
+  title String
+  terms String
+  createdAt DateTime @default(now())
+  attachments Attachment[]
+  @@unique([documentId, version])
+}

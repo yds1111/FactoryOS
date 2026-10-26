@@ -1,0 +1,6 @@
+import { Module } from '@nestjs/common';
+import { PlmController } from './plm.controller';
+import { PlmService } from './plm.service';
+import { DatabaseModule } from '../database.module';
+@Module({imports:[DatabaseModule],controllers:[PlmController],providers:[PlmService]})
+export class PlmModule {}

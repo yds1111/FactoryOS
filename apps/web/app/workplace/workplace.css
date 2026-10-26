@@ -1,0 +1,12 @@
+.employee-platform { max-width: 1100px; padding: 18px; margin: auto; }
+.employee-platform header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.employee-platform header p { font-size: 14px; font-weight: normal; margin: 6px 0; }
+.work-actions { margin: 16px 0; }
+.work-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,310px),1fr)); gap: 14px; margin-bottom: 18px; }
+.work-excerpt { white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.work-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.work-summary { margin-top: 24px; }
+.work-form-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.work-photo { display: block; padding: 14px; border: 1px dashed #136b61; border-radius: 8px; }
+.work-photo input { display: block; width: 100%; margin-top: 10px; }
+@media(max-width:600px) { .employee-platform { padding: 12px; } .employee-platform .ant-card-head-title { white-space: normal; padding: 12px 0; } .ant-drawer-body { padding: 16px !important; } .work-summary .ant-space { width: 100%; } }

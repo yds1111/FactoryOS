@@ -1,0 +1,17 @@
+import { z } from 'zod';
+export const kindSchema = z.enum(['sales', 'contracts', 'plans', 'works']);
+export type Kind = z.infer<typeof kindSchema>;
+export const kinds = { sales: 'SALES_ORDER', contracts: 'CONTRACT', plans: 'STOCK_PLAN', works: 'WORK_ORDER' } as const;
+export const prefixes = { sales: 'sales', contracts: 'contract', plans: 'plan', works: 'work' } as const;
+export const quantity = z.string().regex(/^(0|[1-9]\d{0,8})(\.\d{1,4})?$/).refine(v => /[1-9]/.test(v), '数量必须大于零');
+export const price = z.string().regex(/^(0|[1-9]\d{0,8})(\.\d{1,4})?$/);
+const date = z.iso.date().transform(v => new Date(`${v}T00:00:00Z`));
+const common = { title: z.string().trim().min(1).max(120), responsibleId: z.uuid(), dueDate: date, notes: z.string().max(4000).default('') };
+const line = z.object({ productVersionId: z.uuid(), quantity, unitPrice: price }).strict();
+export const salesInput = z.object({ ...common, customerId: z.uuid(), productionMode: z.enum(['MTO', 'MTS']), lines: z.array(line).min(1).max(100) }).strict();
+export const planInput = z.object({ ...common, lines: z.array(line.omit({ unitPrice: true })).min(1).max(100) }).strict();
+export const contractInput = z.object({ ...common, orderId: z.uuid(), version: z.string().trim().min(1).max(40), terms: z.string().min(1).max(20000) }).strict();
+export const workInput = z.object({ ...common, startDate: date, productionMode: z.enum(['MTO', 'MTS']), productVersionId: z.uuid(), bomRevisionId: z.uuid().optional(), plannedQuantity: quantity, sourceLineId: z.uuid().optional() }).strict().refine(v => v.startDate <= v.dueDate, '开始日期不能晚于计划完成日期');
+export const revision = z.number().int().positive();
+export const listInput = z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(20), q: z.string().max(120).optional(), status: z.enum(['DRAFT','CONFIRMED','SUBMITTED','APPROVED','REJECTED','RELEASED','IN_PROGRESS','COMPLETED','CANCELLED']).optional() }).strict();
+export const transitionInput = z.object({ revision, status: z.enum(['CONFIRMED','SUBMITTED','APPROVED','REJECTED','RELEASED','IN_PROGRESS','COMPLETED','CANCELLED']), note: z.string().trim().min(1).max(1000) }).strict();
