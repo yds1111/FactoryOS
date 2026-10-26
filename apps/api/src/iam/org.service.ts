@@ -5,6 +5,7 @@ import { AuthRequest, employeeWhere, PERMISSIONS, scopeFor, userInclude } from '
 import { securityLock } from './auth.service';
 import { hashPassword } from './password';
 import { accountSchema, accountUpdateSchema, departmentSchema, employeeSchema, positionSchema, roleSchema } from './validation';
+import { hasSensitiveRole, isSensitivePermission } from './sensitive-policy';
 
 const accountSelect = {
   id: true, username: true, enabled: true, mustChangePassword: true, employeeId: true,
@@ -100,7 +101,8 @@ export class OrgService {
       if (input.positionId && !(await tx.position.findUnique({ where: { id: input.positionId } }))?.active)
         throw new ConflictException('目标岗位不可用');
       if (id) {
-        const user = await tx.user.findUnique({ where: { employeeId: id }, include: { roles: { include: { role: true } } } });
+        const user = await tx.user.findUnique({ where: { employeeId: id }, include: userInclude });
+        if (user && hasSensitiveRole(user)) throw new ForbiddenException('敏感岗位员工变更须先由受控授权流程处理');
         if (user?.roles.some(r => r.role.code === 'ADMIN') && (scope !== 'ALL' || input.active === false))
           throw new ForbiddenException('管理员员工不能由此操作停用或越权修改');
         if (user) {
@@ -117,6 +119,7 @@ export class OrgService {
     const input = accountSchema.parse(body);
     const passwordHash = await hashPassword(input.password);
     return this.write(req, 'account.manage', 'account.created', async tx => {
+      await this.assertOrdinaryRoles(tx, input.roleIds);
       const employee = await tx.employee.findUnique({ where: { id: input.employeeId }, include: { department: true } });
       if (!employee?.active || !employee.department.active) throw new ConflictException('员工或部门不可用');
       return tx.user.create({ data: {
@@ -131,6 +134,8 @@ export class OrgService {
       if (id === actor.id && (input.enabled === false || input.roleIds)) throw new ForbiddenException('不能停用自己或修改自己的角色');
       const user = await tx.user.findUnique({ where: { id }, include: userInclude });
       if (!user) throw new NotFoundException('账号不存在');
+      if (hasSensitiveRole(user) && (input.roleIds || input.enabled === true)) throw new ForbiddenException('敏感岗位授权或重新启用须先由受控授权流程处理');
+      if (input.roleIds) await this.assertOrdinaryRoles(tx, input.roleIds);
       if (input.enabled && (!user.employee.active || !user.employee.department.active)) throw new ConflictException('员工或部门不可用');
       if (user.roles.some(r => r.role.code === 'ADMIN')) {
         const admin = await tx.role.findUniqueOrThrow({ where: { code: 'ADMIN' } });
@@ -151,9 +156,15 @@ export class OrgService {
     }, id, { enabled: input.enabled ?? null, roleIds: input.roleIds ?? [] });
   }
   roles() { return this.db.role.findMany({ include: { permissions: true }, orderBy: { code: 'asc' } }); }
+  private async assertOrdinaryRoles(tx: Prisma.TransactionClient, ids: string[]) {
+    const roles = await tx.role.findMany({ where: { id: { in: ids } }, include: { permissions: true } });
+    if (roles.some(r => r.code.startsWith('SENSITIVE_') || r.permissions.some(p => isSensitivePermission(p.permissionCode))))
+      throw new ForbiddenException('敏感角色不能通过普通账号管理分配');
+  }
   permissions() { return this.db.permission.findMany({ orderBy: { code: 'asc' } }); }
   saveRole(req: AuthRequest, body: unknown, id?: string) {
     const input = roleSchema.parse(body);
+    if (input.code.startsWith('SENSITIVE_') || input.permissionCodes.some(isSensitivePermission)) throw new ForbiddenException('敏感权限只能通过受控服务器授权流程维护');
     if (input.permissionCodes.some(code => !Object.hasOwn(PERMISSIONS, code))) throw new ConflictException('未知权限');
     if (Object.keys(input.permissionScopes ?? {}).some(code => !input.permissionCodes.includes(code))) throw new ConflictException('范围对应的权限未选中');
     if (input.scope !== 'ALL' && input.permissionCodes.some(p => ['account.manage', 'role.manage', 'department.write', 'position.write', 'audit.read'].includes(p)))
@@ -161,6 +172,7 @@ export class OrgService {
     return this.write(req, 'role.manage', id ? 'role.updated' : 'role.created', async tx => {
       if (id) {
         const role = await tx.role.findUniqueOrThrow({ where: { id } });
+        await this.assertOrdinaryRoles(tx, [id]);
         if (role.code === 'ADMIN' || (role.builtIn && role.code !== input.code)) throw new ForbiddenException('内置管理员不可更改，内置角色编码不可更改');
         await tx.rolePermission.deleteMany({ where: { roleId: id } });
         await tx.session.deleteMany({ where: { user: { roles: { some: { roleId: id } } } } });

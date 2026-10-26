@@ -5,6 +5,7 @@ import { Alert, App, Button, Card, ConfigProvider, Drawer, Empty, Form, Input, I
 import zhCN from 'antd/locale/zh_CN';
 import { api, ApiError } from '../../lib/api';
 import './workplace.css';
+import { businessDate } from '@factoryos/shared';
 
 type Me = { id: string; name: string; csrfToken: string; permissions: string[]; permissionScopes: Record<string, string>; mustChangePassword: boolean };
 type Task = { id: string; code: string; title: string; instructions: string; kind: 'GENERAL'|'PRODUCTION'; status: string; dueDate: string; assignee: { name: string }; plannedQuantity?: string; approvedGood: string; approvedBad: string; approvedMinutes: number; progress: number; workOrder?: { code: string; productVersion: { name: string; version: string; unit: string } } };
@@ -15,7 +16,7 @@ type Option = { id: string; name?: string; code?: string; title?: string };
 type ReportValues = { workDate: string; start: string; end: string; content: string; exception?: string; completedQuantity?: string; goodQuantity?: string; badQuantity?: string; progress?: number };
 const statusNames: Record<string, string> = { OPEN: '待完成', COMPLETED: '已完成', DRAFT: '草稿', SUBMITTED: '待审核', RETURNED: '退回修改', APPROVED: '审核通过' };
 const actionNames: Record<string, string> = { 'workplace.report.drafted': '保存草稿', 'workplace.report.edited': '修改记录', 'workplace.report.submitted': '提交审核', 'workplace.report.returned': '退回修改', 'workplace.report.approved': '审核通过', 'workplace.photo.uploaded': '补充照片', 'workplace.photo.downloaded': '下载照片' };
-const day = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const day = () => businessDate();
 const clock = (value: number) => `${String(Math.floor(value / 60)).padStart(2,'0')}:${String(value % 60).padStart(2,'0')}`;
 const minute = (value: string) => { const [h,m] = value.split(':').map(Number); return h * 60 + m; };
 

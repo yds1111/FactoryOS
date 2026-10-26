@@ -22,6 +22,8 @@
     "test:recovery": "node scripts/test-security.mjs --recovery",
     "test:plm": "node scripts/test-security.mjs --plm",
     "test:security": "node scripts/test-security.mjs",
+    "test:r0": "node scripts/test-security.mjs --r0",
+    "validate:backup": "node scripts/validate-r0-backup.mjs",
     "test:master": "node scripts/test-security.mjs --master",
     "test:workflow": "node scripts/test-security.mjs --workflow",
     "demo:db": "node scripts/demo-db.mjs",

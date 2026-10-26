@@ -4,6 +4,7 @@ import { AuthService } from './auth.service';
 import { AuthRequest, cookieName, preCsrfCookieName, Public, SensitiveAllowed, SessionOnly, scopeFor } from './policy';
 import { randomToken } from './password';
 import { loginSchema, passwordChangeSchema } from './validation';
+import { BUSINESS_DEFAULTS, businessDate } from '@factoryos/shared';
 
 const cookieOptions = () => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict' as const, path: '/' });
 
@@ -35,9 +36,10 @@ export class AuthController {
     const user = req.principal!;
     return {
       id: user.id, username: user.username, name: user.employee.name,
+      businessConfig: { ...BUSINESS_DEFAULTS, businessDate: businessDate() },
       departmentId: user.employee.departmentId, departmentName: user.employee.department.name,
       roles: user.roles.map(r => ({ code: r.role.code, name: r.role.name, scope: r.role.scope })),
-      permissions: [...new Set(user.roles.flatMap(r => r.role.permissions.map(p => p.permissionCode)))],
+      permissions: [...new Set(user.roles.flatMap(r => r.role.permissions.map(p => p.permissionCode)))].filter(p => scopeFor(user, p)),
       permissionScopes: Object.fromEntries(user.roles.flatMap(r => r.role.permissions.map(p => [p.permissionCode, scopeFor(user, p.permissionCode)]))),
       mustChangePassword: user.mustChangePassword, csrfToken: req.csrfToken,
     };

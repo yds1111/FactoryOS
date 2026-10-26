@@ -1,0 +1,111 @@
+-- FactoryOS R1 增量结构审阅草稿；不是迁移，不得执行。
+-- 主键由应用生成UUID字符串，沿用现有TEXT主键。核心8表+权属辅助表。
+-- 尚缺：单位版本/期间/盘点快照/预留事件/幂等/Outbox/追溯边，
+-- 不可变触发器、跨行一致性、来源类型校验、完整索引及权限SQL。
+-- 本稿没有连接数据库、没有语法或迁移实测，不代表可部署成果。
+BEGIN;
+DO $$ BEGIN RAISE EXCEPTION '仅供审阅：禁止直接执行库存草稿'; END $$;
+
+CREATE TABLE "StockOwner" (
+  "id" TEXT PRIMARY KEY,
+  "kind" TEXT NOT NULL CHECK ("kind" IN ('COMPANY','CUSTOMER')),
+  "customerId" TEXT UNIQUE REFERENCES "Customer"("id") ON DELETE RESTRICT,
+  CHECK (("kind"='COMPANY' AND "customerId" IS NULL)
+      OR ("kind"='CUSTOMER' AND "customerId" IS NOT NULL))
+);
+CREATE UNIQUE INDEX "StockOwner_single_company" ON "StockOwner"("kind") WHERE "kind"='COMPANY';
+
+CREATE TABLE "Warehouse" (
+  "id" TEXT PRIMARY KEY, "code" TEXT NOT NULL UNIQUE, "name" TEXT NOT NULL,
+  "kind" TEXT NOT NULL CHECK ("kind" IN ('RAW','WIP','FINISHED','QUARANTINE','LINE_SIDE','OUTSOURCE','TRANSIT')),
+  "departmentId" TEXT NOT NULL REFERENCES "Department"("id") ON DELETE RESTRICT,
+  "supplierId" TEXT REFERENCES "Supplier"("id") ON DELETE RESTRICT,
+  "active" BOOLEAN NOT NULL DEFAULT TRUE, "revision" INTEGER NOT NULL DEFAULT 0,
+  CHECK ("kind" <> 'OUTSOURCE' OR "supplierId" IS NOT NULL)
+);
+CREATE TABLE "Location" (
+  "id" TEXT PRIMARY KEY,
+  "warehouseId" TEXT NOT NULL REFERENCES "Warehouse"("id") ON DELETE RESTRICT,
+  "code" TEXT NOT NULL, "active" BOOLEAN NOT NULL DEFAULT TRUE,
+  UNIQUE ("warehouseId","code")
+);
+CREATE TABLE "Lot" (
+  "id" TEXT PRIMARY KEY, "code" TEXT NOT NULL UNIQUE,
+  "productVersionId" TEXT NOT NULL REFERENCES "ProductVersion"("id") ON DELETE RESTRICT,
+  "ownerId" TEXT NOT NULL REFERENCES "StockOwner"("id") ON DELETE RESTRICT,
+  "baseUnitCode" TEXT NOT NULL, "externalLotCode" TEXT
+  -- 正式稿增加UnitDefinition外键与身份不可变保护。
+);
+CREATE TABLE "StockBalance" (
+  "id" TEXT PRIMARY KEY,
+  "lotId" TEXT NOT NULL REFERENCES "Lot"("id") ON DELETE RESTRICT,
+  "locationId" TEXT NOT NULL REFERENCES "Location"("id") ON DELETE RESTRICT,
+  "quality" TEXT NOT NULL CHECK ("quality" IN ('PENDING','RELEASED','BLOCKED','REJECTED')),
+  "onHand" NUMERIC(20,6) NOT NULL DEFAULT 0,
+  "reserved" NUMERIC(20,6) NOT NULL DEFAULT 0,
+  "revision" INTEGER NOT NULL DEFAULT 0,
+  UNIQUE ("lotId","locationId","quality"),
+  CHECK ("onHand">=0 AND "reserved">=0 AND "reserved"<="onHand"),
+  CHECK ("quality"='RELEASED' OR "reserved"=0)
+);
+CREATE TABLE "InventoryDocument" (
+  "id" TEXT PRIMARY KEY, "code" TEXT NOT NULL UNIQUE,
+  "kind" TEXT NOT NULL CHECK ("kind" IN ('RECEIPT','MOVE','QUALITY','CONSUME','PRODUCE','DELIVERY','RETURN','SCRAP','OPENING','COUNT_ADJUST','REVERSAL')),
+  "status" TEXT NOT NULL DEFAULT 'DRAFT' CHECK ("status" IN ('DRAFT','SUBMITTED','APPROVED','POSTED','CANCELLED')),
+  "departmentId" TEXT NOT NULL REFERENCES "Department"("id") ON DELETE RESTRICT,
+  "businessDate" DATE NOT NULL, "timeZoneSnapshot" TEXT NOT NULL,
+  "sourceFactKey" TEXT NOT NULL UNIQUE,
+  "revision" INTEGER NOT NULL DEFAULT 0, "approvedRevision" INTEGER,
+  "createdById" TEXT NOT NULL REFERENCES "User"("id") ON DELETE RESTRICT,
+  "approvedById" TEXT REFERENCES "User"("id") ON DELETE RESTRICT,
+  "postedById" TEXT REFERENCES "User"("id") ON DELETE RESTRICT,
+  "postedAt" TIMESTAMPTZ(3), "reason" TEXT,
+  "reversalOfId" TEXT UNIQUE REFERENCES "InventoryDocument"("id") ON DELETE RESTRICT,
+  CHECK ("reversalOfId" IS NULL OR "reversalOfId"<>"id"),
+  CHECK (("kind"='REVERSAL')=("reversalOfId" IS NOT NULL)),
+  CHECK ("status"<>'POSTED' OR ("postedAt" IS NOT NULL AND "postedById" IS NOT NULL
+    AND "approvedById" IS NOT NULL AND "approvedRevision" IS NOT NULL AND "approvedRevision"="revision"))
+  -- 正式稿还需补齐全部非法状态组合及状态迁移保护。
+);
+CREATE TABLE "InventoryLine" (
+  "id" TEXT PRIMARY KEY,
+  "documentId" TEXT NOT NULL REFERENCES "InventoryDocument"("id") ON DELETE RESTRICT,
+  "lineNo" INTEGER NOT NULL CHECK ("lineNo">0),
+  "fromBalanceId" TEXT REFERENCES "StockBalance"("id") ON DELETE RESTRICT,
+  "toBalanceId" TEXT REFERENCES "StockBalance"("id") ON DELETE RESTRICT,
+  "quantity" NUMERIC(20,6) NOT NULL CHECK ("quantity">0),
+  "transactionQuantity" NUMERIC(20,6) NOT NULL CHECK ("transactionQuantity">0),
+  "unitCode" TEXT NOT NULL, "conversionVersion" TEXT NOT NULL,
+  "factorNumerator" NUMERIC(24,0) NOT NULL CHECK ("factorNumerator">0),
+  "factorDenominator" NUMERIC(24,0) NOT NULL CHECK ("factorDenominator">0),
+  "workOrderId" TEXT REFERENCES "BusinessDocument"("id") ON DELETE RESTRICT,
+  "sourceLineId" TEXT REFERENCES "DocumentLine"("id") ON DELETE RESTRICT,
+  UNIQUE ("documentId","lineNo"),
+  CHECK ("fromBalanceId" IS NOT NULL OR "toBalanceId" IS NOT NULL),
+  CHECK ("fromBalanceId" IS NULL OR "toBalanceId" IS NULL OR "fromBalanceId"<>"toBalanceId")
+  -- 跨余额同Lot、方向/单据类型、单位精确换算、源工单类型需正式约束与服务校验。
+);
+CREATE TABLE "StockMovement" (
+  "id" TEXT PRIMARY KEY,
+  "lineId" TEXT NOT NULL REFERENCES "InventoryLine"("id") ON DELETE RESTRICT,
+  "balanceId" TEXT NOT NULL REFERENCES "StockBalance"("id") ON DELETE RESTRICT,
+  "direction" TEXT NOT NULL CHECK ("direction" IN ('IN','OUT')),
+  "quantity" NUMERIC(20,6) NOT NULL CHECK ("quantity">0),
+  "postedAt" TIMESTAMPTZ(3) NOT NULL,
+  UNIQUE ("lineId","direction")
+  -- 正式稿：方向必须匹配行端点，数量等于行基本数量，流水禁止UPDATE/DELETE。
+);
+CREATE TABLE "StockReservation" (
+  "id" TEXT PRIMARY KEY, "businessKey" TEXT NOT NULL UNIQUE,
+  "balanceId" TEXT NOT NULL REFERENCES "StockBalance"("id") ON DELETE RESTRICT,
+  "sourceLineId" TEXT REFERENCES "DocumentLine"("id") ON DELETE RESTRICT,
+  "workOrderId" TEXT REFERENCES "BusinessDocument"("id") ON DELETE RESTRICT,
+  "quantity" NUMERIC(20,6) NOT NULL CHECK ("quantity">0),
+  "consumedQuantity" NUMERIC(20,6) NOT NULL DEFAULT 0 CHECK ("consumedQuantity">=0),
+  "releasedQuantity" NUMERIC(20,6) NOT NULL DEFAULT 0 CHECK ("releasedQuantity">=0),
+  "revision" INTEGER NOT NULL DEFAULT 0,
+  CHECK (num_nonnulls("sourceLineId","workOrderId")=1),
+  CHECK ("consumedQuantity"+"releasedQuantity"<="quantity")
+  -- 正式稿：只允许RELEASED桶；预留剩余合计必须等于余额reserved。
+);
+ROLLBACK;

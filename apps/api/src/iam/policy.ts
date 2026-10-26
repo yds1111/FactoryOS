@@ -5,12 +5,14 @@ import { MASTER_PERMISSIONS } from '../master/permissions';
 import { BUSINESS_PERMISSIONS } from '../business/permissions';
 import { WORKPLACE_PERMISSIONS } from '../workplace/permissions';
 import { PLM_PERMISSIONS } from '../plm/permissions';
+import { isSensitivePermission, SENSITIVE_PERMISSIONS } from './sensitive-policy';
 
 export const Public = () => SetMetadata('public', true);
 export const Require = (permission: string) => SetMetadata('permission', permission);
 export const SessionOnly = () => Require('session');
 export const SensitiveAllowed = () => SetMetadata('passwordChangeAllowed', true);
 export const PERMISSIONS = {
+  ...SENSITIVE_PERMISSIONS,
   ...PLM_PERMISSIONS,
   ...WORKPLACE_PERMISSIONS,
   ...BUSINESS_PERMISSIONS,
@@ -27,7 +29,7 @@ export const PERMISSIONS = {
 } as const;
 export const roleDefinitions: { code: string; name: string; scope: DataScope; permissions: string[] }[] = [
   { code: 'BOSS', name: '老板', scope: 'ALL', permissions: ['department.read', 'position.read', 'employee.read', 'audit.read'] },
-  { code: 'ADMIN', name: '管理员', scope: 'ALL', permissions: Object.keys(PERMISSIONS) },
+  { code: 'ADMIN', name: '管理员', scope: 'ALL', permissions: ['department.read', 'department.write', 'position.read', 'position.write', 'employee.read', 'employee.write', 'account.manage', 'role.manage', 'audit.read'] },
   { code: 'SUPERVISOR', name: '车间主管', scope: 'DEPARTMENT', permissions: ['department.read', 'position.read', 'employee.read', 'employee.write'] },
   ...[['EMPLOYEE', '普通员工'], ['PURCHASE', '采购'], ['WAREHOUSE', '仓库'], ['FINANCE', '财务'], ['QUALITY', '质检']].map(([code, name]) => ({
     code, name, scope: 'SELF' as const, permissions: ['department.read', 'position.read', 'employee.read'],
@@ -40,7 +42,8 @@ export const userInclude = {
 export type Principal = Prisma.UserGetPayload<{ include: typeof userInclude }>;
 export type AuthRequest = Request & { principal?: Principal; sessionId?: string; csrfToken?: string };
 export function scopeFor(user: Principal, permission: string): DataScope | undefined {
-  const scopes = user.roles.flatMap(r => r.role.permissions.filter(p => p.permissionCode === permission).map(p => p.scopeOverride ?? r.role.scope));
+  if (isSensitivePermission(permission) && !Object.hasOwn(SENSITIVE_PERMISSIONS, permission)) return undefined;
+  const scopes = user.roles.filter(r => !isSensitivePermission(permission) || (!r.role.builtIn && r.role.code === `SENSITIVE_${user.id.replaceAll('-', '')}`)).flatMap(r => r.role.permissions.filter(p => p.permissionCode === permission).map(p => p.scopeOverride ?? r.role.scope));
   return scopes.includes('ALL') ? 'ALL' : scopes.includes('DEPARTMENT') ? 'DEPARTMENT' : scopes.includes('SELF') ? 'SELF' : undefined;
 }
 export function employeeWhere(user: Principal, permission: string): Prisma.EmployeeWhereInput {

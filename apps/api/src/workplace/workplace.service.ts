@@ -8,11 +8,12 @@ import { securityLock } from '../iam/auth.service';
 import { validateAttachment } from '../master/file-validation';
 import { pageInput, reportInput, reportQuery, reviewInput, submitInput, taskInput, taskQuery } from './validation';
 import { revision } from '../business/validation';
+import { businessDate } from '@factoryos/shared';
 type Tx = Prisma.TransactionClient;
 const taskInclude = { assignee: { select: { id: true, name: true } }, workOrder: { select: { id: true, code: true, status: true, plannedQuantity: true, approvedGood: true, approvedBad: true, approvedMinutes: true, productVersion: { select: { name: true, version: true, unit: true } } } } } as const;
 const fileSelect = { id: true, originalName: true, mimeType: true, size: true, createdAt: true } as const;
 const reportInclude = { task: { include: taskInclude }, author: { select: { employee: { select: { name: true } } } }, attachments: { select: fileSelect } } as const;
-function today() { return new Intl.DateTimeFormat('en-CA', { timeZone: process.env.BUSINESS_TIME_ZONE ?? 'Australia/Sydney', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+function today() { return businessDate(); }
 function code(prefix: string) { return `${prefix}-${randomUUID().replaceAll('-','').toUpperCase()}`; }
 
 @Injectable()

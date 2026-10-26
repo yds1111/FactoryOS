@@ -6,6 +6,7 @@ import { securityLock } from './auth.service';
 import { AuthRequest, scopeFor, userInclude } from './policy';
 import { digest, hashPassword, randomToken, verifyPassword } from './password';
 import { loginSchema, passwordSchema } from './validation';
+import { hasSensitiveRole } from './sensitive-policy';
 
 export const forgotSchema = loginSchema.pick({ username: true });
 export const resetSchema = z.object({ token: z.string().regex(/^[a-f0-9]{64}$/), newPassword: passwordSchema }).strict();
@@ -73,8 +74,9 @@ export class RecoveryService {
     await this.db.$transaction(async tx => {
       await securityLock(tx); const fresh = await this.admin(tx, req, actor.passwordHash);
       if (fresh.id === userId) throw new ConflictException('请使用修改密码入口，管理员不能为自己生成重置链接');
-      const user = await tx.user.findUnique({ where: { id: userId }, include: { employee: { include: { department: true } } } });
+      const user = await tx.user.findUnique({ where: { id: userId }, include: userInclude });
       if (!user) throw new NotFoundException('账号不存在');
+      if (hasSensitiveRole(user)) throw new ForbiddenException('敏感账号须先经受控流程撤销敏感授权，再核实身份重置密码；重新授权需重新审批');
       if (!user.enabled || !user.employee.active || !user.employee.department.active) throw new ConflictException('账号、员工或部门已停用，不能重置');
       await tx.passwordResetToken.updateMany({ where: { userId, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
       await tx.passwordResetToken.create({ data: { userId, issuedById: fresh.id, tokenHash: digest(token), credentialDigest: digest(user.passwordHash), expiresAt } });
@@ -101,15 +103,15 @@ export class RecoveryService {
   async reset(body: unknown, ip: string) {
     const input = resetSchema.parse(body);
     await this.limit(ip, 'consume', digest(input.token));
-    const candidate = await this.db.passwordResetToken.findUnique({ where: { tokenHash: digest(input.token) }, include: { user: { include: { employee: { include: { department: true } } } } } });
-    const valid = candidate && !candidate.usedAt && !candidate.revokedAt && candidate.expiresAt > new Date() && candidate.user.enabled && candidate.user.employee.active && candidate.user.employee.department.active && candidate.credentialDigest === digest(candidate.user.passwordHash);
+    const candidate = await this.db.passwordResetToken.findUnique({ where: { tokenHash: digest(input.token) }, include: { user: { include: userInclude } } });
+    const valid = candidate && !hasSensitiveRole(candidate.user) && !candidate.usedAt && !candidate.revokedAt && candidate.expiresAt > new Date() && candidate.user.enabled && candidate.user.employee.active && candidate.user.employee.department.active && candidate.credentialDigest === digest(candidate.user.passwordHash);
     if (!valid) { await this.db.auditLog.create({ data: { action: 'password.reset.denied', outcome: 'DENIED', ip } }); throw new ConflictException('链接无效、已过期或已使用，请联系管理员重新生成'); }
     if (await verifyPassword(input.newPassword, candidate.user.passwordHash)) throw new ConflictException('新密码不能与原密码相同');
     const passwordHash = await hashPassword(input.newPassword);
     const applied = await this.db.$transaction(async tx => {
       await securityLock(tx);
-      const current = await tx.passwordResetToken.findUnique({ where: { id: candidate.id }, include: { user: { include: { employee: { include: { department: true } } } } } });
-      if (!current || current.usedAt || current.revokedAt || current.expiresAt <= new Date() || !current.user.enabled || !current.user.employee.active || !current.user.employee.department.active || current.user.passwordHash !== candidate.user.passwordHash || current.credentialDigest !== digest(current.user.passwordHash)) {
+      const current = await tx.passwordResetToken.findUnique({ where: { id: candidate.id }, include: { user: { include: userInclude } } });
+      if (!current || hasSensitiveRole(current.user) || current.usedAt || current.revokedAt || current.expiresAt <= new Date() || !current.user.enabled || !current.user.employee.active || !current.user.employee.department.active || current.user.passwordHash !== candidate.user.passwordHash || current.credentialDigest !== digest(current.user.passwordHash)) {
         await tx.auditLog.create({ data: { action: 'password.reset.denied', outcome: 'DENIED', ip } }); return false;
       }
       await tx.user.update({ where: { id: current.userId }, data: { passwordHash, mustChangePassword: false } });

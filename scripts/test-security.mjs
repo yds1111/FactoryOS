@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
 // Each run uses a new private cluster. Never use DATABASE_URL from the caller.
-const suite = process.argv.includes('--plm') ? 'plm' : process.argv.includes('--recovery') ? 'recovery' : process.argv.includes('--workflow') ? 'workflow' : process.argv.includes('--master') ? 'master' : 'security';
+const suite = process.argv.includes('--r0') ? 'r0' : process.argv.includes('--plm') ? 'plm' : process.argv.includes('--recovery') ? 'recovery' : process.argv.includes('--workflow') ? 'workflow' : process.argv.includes('--master') ? 'master' : 'security';
 const database = `factoryos_${suite}_test`;
 const directory = resolve('work', `${suite}-test-${Date.now()}`);
 await mkdir(directory, { recursive: true });
@@ -23,7 +23,7 @@ const db = new EmbeddedPostgres({
   postgresFlags: ['-c', 'listen_addresses=127.0.0.1'], onLog: () => {}, onError: () => {},
 });
 const env = { ...process.env, DATABASE_URL: `postgresql://factoryos_test:${password}@127.0.0.1:${port}/${database}`,
-  APP_ENV: 'test', APP_ORIGIN: 'http://factoryos.test', NODE_ENV: 'test', PLM_INTEGRATION: suite === 'plm' ? '1' : '0', IAM_INTEGRATION: suite === 'security' ? '1' : '0', MASTER_INTEGRATION: suite === 'master' ? '1' : '0', WORKFLOW_INTEGRATION: suite === 'workflow' ? '1' : '0', RECOVERY_INTEGRATION: suite === 'recovery' ? '1' : '0' };
+  APP_ENV: 'test', APP_ORIGIN: 'http://factoryos.test', NODE_ENV: 'test', R0_INTEGRATION: suite === 'r0' ? '1' : '0', PLM_INTEGRATION: suite === 'plm' ? '1' : '0', IAM_INTEGRATION: suite === 'security' ? '1' : '0', MASTER_INTEGRATION: suite === 'master' ? '1' : '0', WORKFLOW_INTEGRATION: suite === 'workflow' ? '1' : '0', RECOVERY_INTEGRATION: suite === 'recovery' ? '1' : '0' };
 function run(args) {
   return new Promise((ok, fail) => {
     const child = spawn(process.execPath, args, { cwd: resolve('apps/api'), env, stdio: 'inherit', windowsHide: true });
