@@ -4,7 +4,15 @@
 
 已确认中国大陆、CNY、Asia/Shanghai。公司配置、单位与日期兼容规则以[本地化设计](CN-LOCALIZATION.md)为准；库存约束见[R1规格](R1-INVENTORY-SPEC.md)，部署边界见[异地访问架构](REMOTE-ACCESS-ARCHITECTURE.md)。旧文档中的地区/币种待确认项由本次决策替代，历史业务记录不重写。
 
+后续实施（2026-10-28）：[库存单据验收](R1-B-VALIDATION.md)记录已落地的不可变数量流水、占用事件、同事务审计与Outbox及反向单约束；尚未启动会计消费或把旧报工转库存。本文其余内容仍区分目标设计和现阶段实现。
+
 ## 1. 数据所有权与真实来源
+
+R1-C实施补充（2026-10-28）：[R1整体验收](R1-VALIDATION.md)。InventoryCount/Line/Submission保存范围、时点及实盘快照；批准生成独立COUNT_ADJUST单，原子追加StockMovement、更新投影、写审计/Outbox并完成任务。差异不回写旧流水或直接设置余额。冻结范围的收发/占用变动被数据库拦截；任务发起人及实盘录入人不能审核。
+
+库存基础站内通知采用同库同事务InventoryNotice写入，收件人+稳定事件键去重；读取和已读操作复查当前对象范围。它不依赖外部消息成功，不消费成会计凭证。未来Outbox通知消费者必须沿用同一去重键，不能把源事务通知再次发送为新事实。当前待办从真实SUBMITTED单据及当前授权动态查询，没有另建IAM或通用流程引擎。
+
+库存核验从不可变数量流水及预留事实重算投影并比较，只读返回差异；发现差异应停止相关操作、保留证据并受控修复，不能清空余额或通过盘点掩盖账实异常。安全库存按库位/产品版本/所有者定义基本数量，不聚合不同单位或客户权属。
 
 | 领域 | 唯一数据来源 | 可复用的当前模型 | 禁止做法 |
 | --- | --- | --- | --- |
@@ -178,6 +186,28 @@ flowchart LR
 
 ## 9. 实物、质量、价值与资金的去重边界
 
+R3-C：InspectionSpec仍为唯一质量规范版本身份，QualityStandardProfile扩展适用阶段与批准抽样参数；QualityRecord通过真实FK引用原Inspection、ProductionInspection、OutsourceReceipt、WorkOrderOperation或已过账返工处置。原生库存放行不得被统一复核、报工审批或工单完成代替。旧记录不伪造标准映射，新版本不覆盖已批准快照。
+
+QualityDispositionAction引用原不合格量与实际批次余额，返工只REJECTED→PENDING，复验另建记录并全量分类；让步须单独权限、授权依据和私有附件；报废须合法库存来源，客户料另保留同意凭据。库存流水、审计、事件与幂等回执同事务。CAPA独立效果验证不增加首次产量、计件工时或库存。跨阶段检验批量和复验次数不能累计成新产出，缺陷次数不当作不良件数。
+
+正反追溯沿采购实收、原料Lot、已过账领料、固定工单/工序、实际产出Lot、外协Issue/Receipt、Delivery/物流/Acceptance查询；没有独立半成品批次时展示真实工序和完工批次并标缺口，不造链路。详见[统一质量设计](R3-QUALITY-DESIGN.md)。
+
+R3-B：OutsourceOrder复用WorkOrder、可选WorkOrderOperation、Supplier、ProductVersion及外协Location。OutsourceIssue在同事务中MOVE并转PENDING，Lot与StockOwner保持不变；OutsourceReceipt独立检验复核后才转换质量、按需MOVE回厂或保留外协直交。返工留在PENDING；报废/损耗以审核后的SCRAP流水减少，不能直接覆盖余额。
+
+OutsourceDeliveryLink将已检验直交数量绑定现有DeliveryLine，复用原销售行授权、预留、唯一出库、LogisticsEvent与Acceptance；不能再虚构一笔回厂或出库。OutsourceReport仅更新外协进度，不与WorkReport相加为成品或员工工时。OutsourceFeeSource按原批准单价和检验良品生成应付候选，不是付款或正式凭证。详细数量、返工、分批舍入和同版本边界见[R3外协设计](R3-OUTSOURCE-DESIGN.md)。
+
+R3-A：ProductionExecution固定WorkOrder、批准BomRevision/RoutingVersion和完整快照，WorkOrderOperation为实际工序身份；WorkReport.operationId及FIRST_PASS/REWORK明确计量来源，旧NULL记录保持旧协议。首过=工序良品+待返工+报废，返工不增加投入；工单最终良品只取末道，不能累加多道产量。
+
+ProductionMaterialLine引用固定BOM和真实库存/原领料行；领退料单独审批过账。ProductionReceipt只取末道审核良品入待检一次，ProductionInspection批准后通过单独质量流水放行，报工审核不隐式领料/入库。客户材料投入与成品权属不得无依据改变。详见[R3生产设计](R3-PRODUCTION-DESIGN.md)。
+
+R2-C交付接入：DeliveryLine引用DocumentLine与已放行StockBalance，拣货采用原StockReservation；Delivery专属库存单一次扣量，LogisticsEvent、Acceptance/Line分别保存发货与客户事实。SalesReturnLine引用原交付行并把原Lot/权属退入PENDING，不恢复原销售发货授权余额。工程节点使用现有EngineeringProject的ProjectMilestone，不另建项目身份。
+
+ReceivableSource的ACCEPTANCE、RETURN_REVIEW仅为财务匹配候选；稳定业务事实ID防重，出库/签收/订单完成不会自动形成应收、收款或收入。旧销售价格的含税口径未知，保留未明确标识，由R5确认，不猜税率、不自动冲应收。见[R2交付设计](R2-DELIVERY-DESIGN.md)。
+
+2026-10-28采购实现补充：PurchaseReceiptLine仍是累计到货事实；ReceiptLine以唯一FK认领它并形成实收批次。Receipt过账才增加PENDING库存，QualityDisposition仅将该批次数量转入RELEASED/REJECTED，PurchaseReturn引用原实收行和实际质量桶扣减。客户来料绑定Customer及StockOwner(CUSTOMER)，不生成采购应付来源。既有历史到货不自动回填库存。
+
+已批准采购行不修改：ReceiptTolerance单独审批累计收货上限，退货不自动恢复到货额度。PayableSource的ACCEPTED和RETURN_REVIEW是待匹配来源，后者须区分验收前拒收与已验收退货，不能作为自动冲减应付或会计过账依据。采购原需求分配仍按批准数量保留，超收不扩大原需求。详细约束、复验限制及取消草稿边界见[R2收货设计](R2-RECEIVING-DESIGN.md)。
+
 | 业务事实 | 唯一实物写入 | 后续关联及禁止重复 |
 | --- | --- | --- |
 | 采购或客户来料到货 | 实收批次进入待检库存一次 | 检验放行是质量桶间转移，不再次收货；客户料不计本厂材料资产 |
@@ -191,3 +221,92 @@ flowchart LR
 每个部分收货/交付有独立且稳定的业务事实ID与来源行分配数量；同一源行并发累计不得超授权量。StockMovement是实物事实唯一来源，StockBalance只是事务维护的投影。投入批次→耗用流水→产出流水→产出批次建立显式追溯边，不用“最新BOM”猜测实际耗用。
 
 库存关闭期间前需阻止该期间新过账并核对余额/流水/预留；会计关账前需确认应入账的来源事件全部完成或有经审批的例外处理，不能只看Outbox消息发送成功。对账标识涵盖来源数量、价值、凭证状态和差异原因，失败事件不得静默丢弃。上线前验证消息重复、乱序、崩溃重试、规则升级及冲销均不重复记账。
+# R4a人事基础增量关联（2026-10-29）
+
+EmploymentEvent关联既有Employee、原部门、目标Department/Position及制单/审核User；独立审核后按Asia/Shanghai业务日期生成EmploymentAssignment快照，并更新员工当前任职投影。原订单、日报、报工、工序、库存及财务历史部门不回填或替换；不从任职记录推算历史工时或工资。
+
+离职在统一安全事务锁内禁用User、撤销Session/重置令牌、生成EmploymentHandover及脱敏审计。交接保留未完任务/工序/业务单据/CAPA真实FK和原业务部门；接收、提交证据、独立验证分别记录，源业务转派仍需原模块权限。再入职不自动恢复账号或敏感授权。
+
+EmployeePrivateProfile与Employee一对一独立存储，证件家庭信息与银行信息采用分别select及分别读写/导出权限；不进入组织目录、会话或通知事件。LaborContract使用独立期限与续签关联，复用Attachment私有存储和内容验证；下载同时验证人事合同专用权限与员工对象范围。无工资计提、付款或会计凭证自动联动。详见[R4a人事设计](R4A-PERSONNEL-DESIGN.md)。
+# R4b薪酬模拟关联（2026-10-30）
+
+PayrollPeriod、PayrollRuleVersion、PayrollRun、PayrollLine、PayrollComponent、PayrollSource、PayrollApprovalHistory复用既有Employee/IAM/EmploymentAssignment。批次锁定期间和未确认规则版本，员工行保存期间任职部门快照；不改写人事、报工、工序、订单和库存。没有历史任职证据时明确标记未知，只允许模拟。
+
+当前PayrollSource只允许SIM:模拟事实键，生产报工/质量记录FK预留但强制为空，不把任何正式合格事实占用为已计薪。普通日报、考勤、生产工时、工序产量的正式归集尚未确认，不自动混算。来源全局唯一、写入事务/安全锁、revision和幂等回执防止模拟重复计入；封存后通过关联原项目的新批次调整。
+
+模拟复核/批准/封存不产生财务来源、银行付款、正式凭证或工资计提。未来正式PayrollFinancialSource须绑定已核验封存批次和批准版本，唯一键防重，Outbox仅含来源标识；正式总账、付款和银行核销独立，不能消费模拟批次。业务确认清单、敏感授权及暂未实现范围见[R4b设计](R4B-PAYROLL-DESIGN.md)。
+
+用户补充深圳、中山两市，尚未明确各自用于计薪、参保、缴存还是员工分组。当前仅记录需求输入，不能自动改写公司设置或给历史/全部员工批量赋予属地；其余规则后续补充，模拟限制不变。
+
+## R5会计核心模拟关联（2026-10-31）
+
+AccountingBook独立于经营分析，保留CNY及Asia/Shanghai，未确认准则/纳税身份/期初时只允许虚构模拟。Journal→JournalLine为唯一账簿事实；总账/明细/试算只读取POSTED，不能把来源候选、库存数量、生产工时、批准工资或银行流水直接加进总账。期初用OPENING声明并独立审核/过账，未知不等于零；明确零期初也有审批记录，期初不再计入当期发生额。
+
+AccountingEvent为不可变的SIM:虚构事实，账套+来源类型+来源ID+版本及来源键双重唯一。PostingRuleVersion固定有效期和显式借贷科目，SourceVoucherLink对事件和凭证一对一，重复事件/重复生成/冲销不释放原来源资格。生成的EVENT仅为草稿，业务审批不代替制单/审核/过账。未来真实业务适配必须保留域内真实来源FK和经确认的确认政策，不能仅传任意JSON或单据完成状态入账。
+
+反向冲销保留原POSTED，新REVERSAL在未锁期间重新审核/过账，同科目相反借贷守恒；锁期后不能补写原期间。已过账历史不可改删，来源、映射及审批只追加。敏感finance权限通过统一双人授权显式授予，技术管理员无默认账簿/导出权限。审计只含必要ID/动作，不带完整分录金额、工资或银行资料。正式账套启用及复杂辅助核算尚未批准，见[R5设计](R5-ACCOUNTING-DESIGN.md)。
+
+## R5往来与公司统一资金（2026-11-01）
+
+TradeCandidate通过真实FK复用ReceivableSource（销售验收/退货）、PayableSource（采购放行/退货）或专用TradeInvoice模拟发票引用，绑定TreasuryPolicyVersion。用户倾向按开票作为管理入口，正式收入/费用、暂估、税务和票据匹配政策仍待财务核验；三者不能合并成一个“已完成”状态，参见[开票政策建议](R5-INVOICE-POLICY-RECOMMENDATION.md)。
+
+Receivable/Payable经独立确认生成唯一OpenItem及一次SIM:AccountingEvent。SettlementAllocation只分配同账套同客商的借/贷未清项，事务和行锁防两端超额；反向核销保留原事实，不能释放已确认退款再次退钱。AR/AP、贷项和预收预付原额不覆盖，余额从分配流水求差，不编辑已核销历史。
+
+TreasuryAccount只属于公司AccountingBook；Payment的订单、ProjectMilestone、ProductVersion分摊不产生第二笔资金。申请、审批、虚构执行登记与独立银行确认分开；Reconciliation将一个Payment与一条BankStatementLine一对一连接，事务同时建立确认、未清项、会计事件及审计。公司模拟余额只计唯一Reconciliation收付，分摊、核销、导入未匹配流水不改变该余额。
+
+BankStatement按账户/文件编号去重，BankStatementLine按账户/可靠银行事实编号跨文件去重，内容冲突整批回滚。差异只记录原因和独立核验，不改金额、方向或强制凑平。初期只录入虚构流水，无真实银行连接。
+
+业务详情可追溯AccountingEvent及SourceVoucherLink；事件仍经版本映射产生候选草稿、独立审核和过账。核销、银行匹配不直接回写总账，正式账只读POSTED；当前全部虚构SIMULATION，不生成真实支付/税务申报。边界与证据见[资金设计](R5-TREASURY-DESIGN.md)、[资金验收](R5-TREASURY-VALIDATION.md)。
+
+## R5价值、成本与报表（2026-11-03）
+
+InventoryValueEntry通过真实FK引用StockMovement，ValuationLayer/Consumption记录唯一入库层和耗用；调拨/质量转桶传递原价值及优先时间，客户来料只保管不计公司资产。计价不改物理数量，不自动回写凭证。CostEntry唯一来源及经济事项关联预计替代、实际调整；CostAllocation守恒分配到复用订单/工单/产品版本/工程里程碑的CostObject。公司合计不再次累加维度视图。
+
+财务三表仅从POSTED JournalLine读取，经显式版本科目/现金流映射，缺失及勾稽不平标记未就绪。经营台账、当前价值余额和统一资金余额各自保留口径；不能以经营差额替代法定利润或以分摊增加银行余额。全部仍为模拟，K3企业账套规则未签核；边界和未完成范围见[R5成本设计](R5-COSTING-DESIGN.md)。
+
+## R6 MPS/MRP及人工转单（2026-11-04）
+
+MpsVersion固定PlanningRuleVersion和MpsLine，ORDER真实关联DocumentLine及客户；MrpRun保存算法和完整输入/输出快照，MrpDemand保留父子树、预测冲抵及净需求，Pegging通过真实FK追溯库存、预留、采购行、工单或计划批量余量。单位、附加损耗、批量和日历提前期是明确配置，不由金额或报工审批推断。
+
+可用库存扣除占用；同客户且明确授权的来料单独净算。采购只计当前已下单版本扣已到货，工单只计已下达/进行中剩余供应；MTO中间在制保留根销售来源。待检、不合格、外协/在途仓不冒称本部门放行库存。退货不自动恢复销售补发或采购补货需求。
+
+PlannedOrder经独立审核后，由原领域服务原子创建PurchaseRequest草稿或BusinessDocument工单草稿，单一建议、单一MPS执行运行、真实目标唯一关联、幂等与审计防重复。工单planningOrderId为可空增量FK，旧工单保持NULL。固定的BOM/路线/工序快照在后续下达时复用；不把每次计划复算再创建一组工序。MRP不直接写StockMovement、银行事实、会计事件或凭证。
+
+```mermaid
+flowchart LR
+  S[销售订单/独立备货/预测] --> M[MPS批准版本]
+  I[放行库存/预留/采购与工单在途] --> R[MRP输入快照]
+  B[批准BOM/替代/固定路线] --> R
+  M --> R
+  R --> D[需求树与供需追溯]
+  D --> P[计划采购/生产建议]
+  P --> A[独立人工审核]
+  A --> PR[原采购申请草稿]
+  A --> WO[原工单草稿与固定版本]
+```
+
+口径、权限和限制见[R6设计](R6-PLANNING-DESIGN.md)，实际测试及隔离环境见[R6验收](R6-VALIDATION.md)。
+
+## R7-A 招聘与人事入职
+
+招聘编制和需求按原部门、岗位关联。候选和面试由招聘领域存储，联系信息与 Offer 薪酬单独授权。唯一录用事实关联已接受的 Offer、原 Employee 目录和已生效 EmploymentEvent。入职使用原人事生效器，写同一份 EmploymentAssignment。账号创建仍属于原 IAM，招聘不产生薪资或银行资料。
+
+## R7-B 绩效与来源证据
+
+绩效周期引用固定 KPI，员工考核固定所属周期和指定主管。可引用本员工同部门周期内已审核的生产报工、该员工负责工序的已复核过程检验。引用只表示事实供评价参考，评分由员工和主管分别提交，申诉追加结论。绩效不写薪资来源、工时、产量或库存。
+
+## R7-C 培训与生产资质
+
+证书唯一引用参训考核事实，引用可信员工与资质。路线版本草稿通过专用关系声明工序资质，审批后冻结。生产在派工、开工、恢复时按 Asia/Shanghai 日期校验证书，校验记录引用工序修订与证书，只返回所需资质及检查结果。撤销证书不重写已完成的校验。
+
+## R7-D 设备、停机及产能基数
+
+设备按工作中心归属部门，一条未恢复故障形成一段停机，异常点检与故障原子关联。修复完成和独立验证恢复分开。设备维度统计停机区间，工作中心保留名义日能力用于后续排产。原路线工作中心文本、R6 计划输入和资产价值均不自动回填。
+
+## R7-E 固定资产与模拟折旧
+
+固定资产卡片关联模拟账套、规则版本及可选设备。保管、盘点和处置事实追加记录，变更保管不改写设备。折旧同资产同期间唯一，与 R5 会计期状态联动；模拟复核不创建真实会计来源或凭证。
+
+## R7-F OA 文件和审批
+
+统一文件入口调用原域权限并返回原始下载路由。跟进以真实外键关联销售订单、工单或员工任务，当前原域访问范围和 OA 授权共同约束访问。会签及代理只处理跟进事项，源单据状态仍由原业务模块推进。代理与提醒各用专用记录保留办理人、日期和幂等边界。

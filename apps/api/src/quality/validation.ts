@@ -1,0 +1,15 @@
+import{z}from'zod';
+import{spec}from'../incoming/validation';
+import{date}from'../inventory/workflow.validation';
+const id=z.uuid(),key={requestKey:id},note=z.string().trim().min(3).max(2000);
+export const stage=z.enum(['INCOMING','PROCESS','FINISHED','OUTSOURCE']);
+export const qty=z.string().regex(/^(0|[1-9]\d{0,11})(\.\d{1,6})?$/),positive=qty.refine(s=>Number(s)>0);
+export const standard=spec.extend({stages:z.array(stage).min(1).max(4),method:z.enum(['FULL','SAMPLE']),sampleSize:qty,acceptanceNumber:z.number().int().min(0).max(100000)}).strict();
+export const action=z.object({...key,revision:z.number().int().positive(),note}).strict();
+export const page=z.object({page:z.coerce.number().int().positive().default(1),pageSize:z.coerce.number().int().min(1).max(100).default(15),q:z.string().trim().max(100).default(''),stage:stage.optional(),status:z.string().max(30).optional()}).strict();
+export const defect=z.object({...key,code:z.string().trim().regex(/^[A-Z0-9_-]{1,30}$/),name:z.string().trim().min(1).max(100),severity:z.enum(['CRITICAL','MAJOR','MINOR'])}).strict();
+export const record=z.object({...key,revision:z.number().int().positive().optional(),specId:id,incomingInspectionId:id.optional(),productionInspectionId:id.optional(),outsourceReceiptId:id.optional(),operationId:id.optional(),originActionId:id.optional(),acceptedQuantity:qty.optional(),rejectedQuantity:qty.optional(),businessDate:date,sampleQuantity:positive,note,results:z.array(z.object({checkCode:z.string().max(30),observation:note,passed:z.boolean()}).strict()).min(1).max(30),findings:z.array(z.object({categoryId:id,occurrences:z.number().int().positive().max(100000),observation:note}).strict()).max(30)}).strict().refine(i=>[i.incomingInspectionId,i.productionInspectionId,i.outsourceReceiptId,i.operationId,i.originActionId].filter(Boolean).length===1);
+export const review=action.extend({decision:z.enum(['APPROVED','RETURNED'])}).strict();
+export const disposition=z.object({...key,recordId:id,balanceId:id,kind:z.enum(['REWORK','CONCESSION','SCRAP','RELEASE']),quantity:positive,businessDate:date,periodId:id,reason:note,consentReference:z.string().trim().min(3).max(200).optional()}).strict();
+export const capa=z.object({...key,recordId:id,assigneeId:id,kind:z.enum(['CORRECTIVE','PREVENTIVE']),dueDate:date,rootCause:note,actionPlan:note}).strict();
+export const capaAction=action.extend({verification:note.optional()}).strict();

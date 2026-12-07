@@ -1,3 +1,16 @@
+import { OaModule } from './oa/oa.module';
+import { AssetsModule } from './assets/assets.module';
+import { EquipmentModule } from './equipment/equipment.module';
+import { TrainingModule } from './training/training.module';
+import { PerformanceModule } from './performance/performance.module';
+import { RecruitmentModule } from './recruitment/recruitment.module';
+import {PlanningModule} from './planning/planning.module';
+import { CostingModule } from './costing/costing.module';
+import { TreasuryModule } from './treasury/treasury.module';
+import { AccountingModule } from './accounting/accounting.module';
+import { PayrollModule } from './payroll/payroll.module';
+import{PersonnelModule}from'./personnel/personnel.module';
+import{QualityModule}from'./quality/quality.module';
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import type { HealthResponse } from '@factoryos/shared';
@@ -16,6 +29,12 @@ import { WorkplaceModule } from './workplace/workplace.module';
 import { RecoveryController } from './iam/recovery.controller';
 import { RecoveryService } from './iam/recovery.service';
 import { PlmModule } from './plm/plm.module';
+import { InventoryModule } from './inventory/inventory.module';
+import { ProductionModule } from './production/production.module';
+import { OutsourceModule } from './outsource/outsource.module';
+import { DeliveryModule } from './delivery/delivery.module';
+import { IncomingModule } from './incoming/incoming.module';
+import { ProcurementModule } from './procurement/procurement.module';
 export { DatabaseService } from './database.service';
 
 @Controller()
@@ -39,7 +58,7 @@ export class HealthController {
 }
 
 @Module({
-  imports: [DatabaseModule, MasterModule, BusinessModule, WorkplaceModule, PlmModule],
+  imports: [OaModule,AssetsModule,EquipmentModule,TrainingModule,PerformanceModule,RecruitmentModule,PlanningModule,DatabaseModule, MasterModule, BusinessModule, WorkplaceModule, PlmModule, InventoryModule, ProcurementModule, IncomingModule, DeliveryModule, ProductionModule, OutsourceModule, QualityModule, PersonnelModule, PayrollModule, AccountingModule, TreasuryModule, CostingModule],
   controllers: [HealthController, AuthController, OrgController, RecoveryController],
   providers: [AuthService, OrgService, RecoveryService,
     { provide: APP_GUARD, useClass: SecurityGuard }, { provide: APP_FILTER, useClass: ApiErrorFilter }],

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { AuthRequest, SessionOnly } from '../iam/policy';
@@ -11,6 +11,8 @@ export class PlmController {
  @Get('projects') list(@Req() r:AuthRequest,@Query() q:unknown){return this.plm.list(r,q);}
  @Post('projects') create(@Req() r:AuthRequest,@Body() b:unknown){return this.plm.saveProject(r,b);}
  @Get('projects/:id') get(@Req() r:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.plm.get(r,id);}
+ @Get('projects/:id/history') projectHistory(@Req() r:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Query() q:unknown){return this.plm.projectHistory(r,id,q);}
+ @Delete('projects/:id') delete(@Req() r:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Body() b:unknown){return this.plm.deleteProject(r,id,b);}
  @Patch('projects/:id') edit(@Req() r:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Body() b:unknown){return this.plm.saveProject(r,b,id);}
  @Post('projects/:id/tasks') task(@Req() r:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Body() b:unknown){return this.plm.saveTask(r,id,b);}
  @Patch('projects/:id/tasks/:taskId') editTask(@Req() r:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Param('taskId',ParseUUIDPipe) taskId:string,@Body() b:unknown){return this.plm.saveTask(r,id,b,taskId);}

@@ -1,0 +1,11 @@
+import{z}from'zod';
+import{date}from'../inventory/workflow.validation';
+const id=z.uuid(),key={requestKey:id},note=z.string().trim().min(3).max(1000);
+export const action=z.object({...key,revision:z.number().int().positive(),note}).strict();
+export const page=z.object({page:z.coerce.number().int().positive().default(1),pageSize:z.coerce.number().int().min(1).max(100).default(15),q:z.string().trim().max(100).default(''),status:z.string().max(30).optional()}).strict();
+export const event=z.object({...key,employeeId:id,kind:z.enum(['ONBOARD','REGULARIZE','TRANSFER','PROMOTION','EXIT']),effectiveOn:date,targetDepartmentId:id,targetPositionId:id.optional(),grade:z.string().trim().min(1).max(80),reason:note}).strict();
+export const contract=z.object({...key,employeeId:id,previousContractId:id.optional(),startsOn:date,endsOn:date.optional(),signedOn:date,remindDays:z.number().int().min(1).max(180).default(30),kind:z.enum(['FIXED','OPEN_ENDED']),note}).strict();
+export const privateProfile=z.object({...key,revision:z.number().int().positive().optional(),documentType:z.string().trim().min(1).max(40),documentNumber:z.string().trim().max(80).default(''),homeAddress:z.string().trim().max(300).default(''),familyContact:z.string().trim().max(80).default(''),familyPhone:z.string().trim().max(80).default('')}).strict();
+export const bank=z.object({...key,revision:z.number().int().positive().optional(),bankName:z.string().trim().max(100).default(''),bankAccount:z.string().trim().max(100).default('')}).strict();
+export const handover=action.extend({assigneeId:id.optional()}).strict();
+export const exportInput=z.object({employeeIds:z.array(id).min(1).max(100),reason:note}).strict();

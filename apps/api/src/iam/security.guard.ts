@@ -1,3 +1,4 @@
+import{enforceEmploymentDates}from'../personnel/effective';
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { DatabaseService } from '../database.service';
@@ -15,6 +16,11 @@ export class SecurityGuard implements CanActivate {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     const targets = [context.getHandler(), context.getClass()];
     const isPublic = this.reflector.getAllAndOverride<boolean>('public', targets);
+    // Liveness must survive database failure; readiness checks its own dependency.
+    // Every business/authentication request still applies due employment revocations.
+    if (!(isPublic && req.method === 'GET' && ['/health', '/health/ready'].includes(req.path))) {
+      await enforceEmploymentDates(this.db);
+    }
     const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
     if (mutating) {
       const origin = process.env.APP_ORIGIN ?? 'http://localhost:3000';
@@ -44,7 +50,7 @@ export class SecurityGuard implements CanActivate {
       throw new ForbiddenException('请先修改初始密码');
     const permission = this.reflector.getAllAndOverride<string>('permission', targets);
     if (!permission || (permission !== 'session' && !scopeFor(session.user, permission))) {
-      await this.db.auditLog.create({ data: { actorId: session.user.id, action: 'access.denied', outcome: 'DENIED', ip: req.ip, details: { method: req.method, path: req.path } } });
+      await this.db.auditLog.create({ data: { actorId: session.user.id, action: 'access.denied', outcome: 'DENIED', ip: req.ip, details: { method: req.method, handler: context.getClass().name + '.' + context.getHandler().name } } });
       throw new ForbiddenException('没有此操作权限');
     }
     // Global management actions never inherit a department/self-scoped grant.

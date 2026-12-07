@@ -100,6 +100,7 @@ export class OrgService {
       if (!department?.active) throw new ConflictException('目标部门不可用');
       if (input.positionId && !(await tx.position.findUnique({ where: { id: input.positionId } }))?.active)
         throw new ConflictException('目标岗位不可用');
+      if(id&&await tx.employmentAssignment.count({where:{employeeId:id}})){const current=await tx.employee.findUniqueOrThrow({where:{id}});if(current.departmentId!==input.departmentId||current.positionId!==(input.positionId??null)||current.active!==input.active)throw new ConflictException('已纳入人事任职的员工须通过生效事件调整部门、岗位或在职状态');}
       if (id) {
         const user = await tx.user.findUnique({ where: { employeeId: id }, include: userInclude });
         if (user && hasSensitiveRole(user)) throw new ForbiddenException('敏感岗位员工变更须先由受控授权流程处理');

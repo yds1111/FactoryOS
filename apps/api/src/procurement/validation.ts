@@ -1,0 +1,17 @@
+import { z } from 'zod';
+import { date } from '../inventory/workflow.validation';
+export const qty=z.string().regex(/^(0|[1-9]\d{0,11})(\.\d{1,6})?$/).refine(v=>/[1-9]/.test(v),'数量必须大于0');
+export const price=z.string().regex(/^(0|[1-9]\d{0,11})(\.\d{1,6})?$/);
+export const rate=z.string().regex(/^(0(\.\d{1,6})?|1(\.0{1,6})?)$/);
+export const currency=z.enum(['CNY','USD','EUR','JPY','HKD','GBP']);
+export const key=z.object({requestKey:z.uuid()});
+export const actionInput=key.extend({revision:z.number().int().positive(),note:z.string().trim().min(3).max(500)}).strict();
+export const pageInput=z.object({page:z.coerce.number().int().positive().default(1),pageSize:z.coerce.number().int().min(1).max(100).default(15),q:z.string().trim().max(100).default(''),status:z.string().max(30).optional(),requestId:z.uuid().optional()}).strict();
+export const projectInput=key.extend({departmentId:z.uuid().optional(),code:z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{1,39}$/),name:z.string().trim().min(2).max(100)}).strict();
+export const projectView=z.enum(['ALL','ACTIVE','COMPLETED','INACTIVE','DELETED']);
+export const demandInput=key.extend({departmentId:z.uuid().optional(),sourceKind:z.enum(['MANUAL','PRODUCTION','ENGINEERING']),workOrderId:z.uuid().optional(),projectId:z.uuid().optional(),productVersionId:z.uuid(),quantity:qty,quantityScale:z.number().int().min(0).max(6),reason:z.string().trim().min(3).max(500)}).strict();
+export const requestInput=key.extend({departmentId:z.uuid().optional(),revision:z.number().int().positive().optional(),title:z.string().trim().min(3).max(120),needBy:date,reason:z.string().trim().min(3).max(500),lines:z.array(z.object({demandId:z.uuid(),quantity:qty}).strict()).min(1).max(50)}).strict();
+const quoteLine=z.object({requestLineId:z.uuid(),quantity:qty,unitPrice:price,taxRate:rate,taxMode:z.enum(['EXCLUSIVE','INCLUSIVE'])}).strict();
+export const quoteInput=key.extend({requestId:z.uuid(),supplierId:z.uuid(),currency:currency.default('CNY'),currencyScale:z.number().int().min(0).max(4).default(2),validUntil:date,note:z.string().trim().min(3).max(500),lines:z.array(quoteLine).min(1).max(50)}).strict();
+export const orderInput=key.extend({departmentId:z.uuid().optional(),revision:z.number().int().positive().optional(),supplierId:z.uuid(),currency:currency.default('CNY'),currencyScale:z.number().int().min(0).max(4).default(2),dueDate:date,businessDate:date,reason:z.string().trim().min(3).max(500),selectionReason:z.string().trim().min(3).max(500),lines:z.array(z.object({productVersionId:z.uuid(),quantity:qty,unitPrice:price,taxRate:rate,taxMode:z.enum(['EXCLUSIVE','INCLUSIVE']),quoteLineId:z.uuid().optional(),allocations:z.array(z.object({requestLineId:z.uuid(),quantity:qty}).strict()).min(1).max(50)}).strict()).min(1).max(50)}).strict();
+export const receiptInput=key.extend({revision:z.number().int().positive(),deliveryReference:z.string().trim().min(2).max(100),receivedOn:date,note:z.string().trim().min(3).max(500),lines:z.array(z.object({orderLineId:z.uuid(),quantity:qty}).strict()).min(1).max(50)}).strict();

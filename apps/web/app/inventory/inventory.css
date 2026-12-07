@@ -1,0 +1,11 @@
+.inventory-page { max-width: 1200px; margin: 0 auto; padding: 20px; }
+.inventory-toolbar { margin: 12px 0 18px; }
+.inventory-toolbar .ant-select { min-width: 140px; }
+.inventory-page .ant-pagination { margin-top: 18px; }
+@media (max-width: 600px) {
+  .inventory-page { padding: 8px; }
+  .inventory-page .ant-card-body { padding: 12px; }
+  .inventory-toolbar { display: flex; }
+  .inventory-toolbar > .ant-space-item { flex: 1 1 140px; }
+  .inventory-toolbar .ant-select, .inventory-toolbar .ant-btn { width: 100%; }
+}

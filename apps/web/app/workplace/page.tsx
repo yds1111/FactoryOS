@@ -68,8 +68,8 @@ function Workplace() {
   }); }
   async function review(decision:string) { if(!report) return; await act(async()=>{ await api(`/workplace/reports/${report.id}/review`,'POST',{revision:report.revision,decision,note:reviewNote},me!.csrfToken); await showReport(report.id); await load(); message.success(decision==='APPROVED'?'审核通过，正式进度已更新':'已退回修改'); }); }
  usePageLocation(me ? [team ? '团队工作' : '我的工作', tab === 'tasks' ? '任务' : tab === 'daily' ? '普通日报' : '生产报工', task?.title, report?.code, editing && (editing.kind === 'PRODUCTION' ? '生产报工草稿' : '普通日报草稿'), assigning && '主管派工'] : []);
-  if(!ready) return <main><Spin/></main>;
-  if(!me||me.mustChangePassword) return <main><Alert message="请先登录并完成初始密码修改" type="info"/><a href="/organization">前往登录</a></main>;
+  if(!ready) return <main><p><a href="/production">工序工单请进入手机工序报工 →</a></p><Spin/></main>;
+  if(!me||me.mustChangePassword) return <main><p><a href="/production">工序工单请进入手机工序报工 →</a></p><Alert message="请先登录并完成初始密码修改" type="info"/><a href="/organization">前往登录</a></main>;
   return <main className="employee-platform">
     <header><div><strong>员工工作台</strong><p>{me.name} · 今天 {day()}</p></div><a href="/">首页</a></header>
     {error&&<Alert role="alert" message={error} type="error" closable onClose={()=>setError('')}/>}

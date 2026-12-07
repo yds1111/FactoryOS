@@ -1,0 +1,7 @@
+.recruitment-page .recruitment-filters { margin-bottom: 1rem; }
+.recruitment-filters .ant-select { min-width: 8rem; }
+.recruitment-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .8rem; }
+.recruitment-grid .ant-card-head-title { white-space: normal; overflow-wrap: anywhere; }
+.recruitment-grid small { overflow-wrap: anywhere; }
+.recruitment-actions { display: flex; margin-top: .75rem; }
+.recruitment-page .ant-pagination { margin-top: 1rem; }

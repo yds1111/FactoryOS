@@ -1,4 +1,8 @@
+import{planningGrants}from'../planning/permissions';
+import{personnelGrants}from'../personnel/permissions';
+import{qualityGrants}from'../quality/permissions';
 import { PrismaClient } from '@prisma/client';
+import { outsourceGrants } from '../outsource/permissions';
 import { securityLock } from './auth.service';
 import { hashPassword } from './password';
 import { PERMISSIONS, roleDefinitions } from './policy';
@@ -7,6 +11,11 @@ import { masterGrants } from '../master/permissions';
 import { businessGrants } from '../business/permissions';
 import { workplaceGrants } from '../workplace/permissions';
 import { plmGrants } from '../plm/permissions';
+import { inventoryGrants } from '../inventory/permissions';
+import { productionGrants } from '../production/permissions';
+import { deliveryGrants } from '../delivery/permissions';
+import { incomingGrants } from '../incoming/permissions';
+import { procurementGrants } from '../procurement/permissions';
 
 export async function initializeAdministrator(db: PrismaClient, username: string, password: string) {
   const valid = accountSchema.pick({ username: true, password: true }).parse({ username, password });
@@ -23,6 +32,15 @@ export async function initializeAdministrator(db: PrismaClient, username: string
         ...(businessGrants[role.code] ?? []),
         ...(workplaceGrants[role.code] ?? []),
         ...(plmGrants[role.code] ?? []),
+        ...(inventoryGrants[role.code] ?? []),
+        ...(procurementGrants[role.code] ?? []),
+        ...(incomingGrants[role.code] ?? []),
+        ...(deliveryGrants[role.code] ?? []),
+        ...(productionGrants[role.code] ?? []),
+        ...(outsourceGrants[role.code] ?? []),
+        ...(qualityGrants[role.code] ?? []),
+        ...(personnelGrants[role.code] ?? []),
+        ...(planningGrants[role.code] ?? []),
       ] },
     } });
     const department = await tx.department.create({ data: { name: '管理部' } });

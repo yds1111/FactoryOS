@@ -6,7 +6,7 @@
 
 ## 1. 现状与边界
 
-目前为Windows个人电脑本地开发。API监听127.0.0.1:3001，Next.js将/api转发到该地址；数据库仅回环可达。现有会话有HttpOnly、SameSite=Strict、生产Secure与__Host-前缀、精确Origin/CSRF、RBAC及限流。当前没有MFA、受信代理客户端IP处理、正式云端监控及已验收恢复体系。
+目前为 Windows 个人电脑本地开发。API 监听 127.0.0.1:3001，Next.js 将 /api 转发到本机，数据库仅回环可达。现有会话有 HttpOnly、SameSite=Strict、生产 Secure 与 __Host- 前缀、精确 Origin/CSRF、RBAC 及限流。R8 加入了受信代理与客户端 IP 处理，完成 Windows 本机虚构数据的恢复演练。MFA、目标环境的监控及恢复仍待验收。
 
 上一轮敏感授权代码尚未完整验收，不作为远程安全能力完成的证据。当前生产式Next构建也不等于已达到正式部署要求。
 
@@ -58,7 +58,7 @@ flowchart LR
 
 环境配置建议仅供审阅：NODE_ENV=production、APP_ENV=production、APP_ORIGIN=准确企业HTTPS地址、TZ=UTC、公司业务时区Asia/Shanghai；DATABASE_URL和文件/通知凭据通过秘密管理注入。不得把示例域名直接用于真实部署，不使用共享.env覆盖全部环境。
 
-构建产物携带提交ID与配置版本；每次部署校验目标环境指纹（主体、库名、主机、版本），显示脱敏摘要供负责人核对。服务器启动发现production却使用测试库、回退Origin或缺关键配置应拒绝启动。该防护尚待后续实现。
+构建产物须携带提交 ID 与配置版本。R8 已增加明确部署标识、精确 HTTPS Origin、预期库名与实际库名比对、正式数据库 TLS 参数及受信反向代理配置。企业主体、云实例身份、私有 DNS、安全组和实际证书验证仍在目标环境核对。详见 [R8 部署手册](R8-DEPLOYMENT.md) 与 [正式准入清单](R8-VALIDATION.md)。
 
 ## 5. 认证与访问安全设计
 

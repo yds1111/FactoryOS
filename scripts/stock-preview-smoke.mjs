@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { isAbsolute, relative, resolve } from 'node:path';
+const file=resolve(process.env.INVENTORY_PREVIEW_CREDENTIALS??'');
+const rel=relative(resolve('work'),file);
+if(!rel||rel.startsWith('..')||isAbsolute(rel))throw new Error('须明确指定本项目work内的虚构预览凭据文件');
+const credential=JSON.parse(await readFile(file,'utf8'));
+if(credential.username!=='demo.admin'||!credential.purpose?.includes('虚构隔离预览'))throw new Error('仅允许本轮虚构预览');
+const url='http://127.0.0.1:3311';
+for(const path of ['/stock','/stock-control','/api/health','/api/health/ready']){const response=await fetch(url+path);assert.equal(response.status,200);if(['/stock','/stock-control'].includes(path))assert.match(await response.text(),/lang="zh-CN"/);console.log(`${path} HTTP 200`);}
+assert.equal((await fetch(url+'/api/inventory/workflow/documents')).status,401);
+assert.equal((await fetch(url+'/api/inventory/control/counts')).status,401);
+const pre=await fetch(url+'/api/auth/csrf'),preBody=await pre.json();
+const login=await fetch(url+'/api/auth/login',{method:'POST',headers:{origin:url,'content-type':'application/json',cookie:pre.headers.getSetCookie()[0].split(';')[0],'x-csrf-token':preBody.csrfToken},body:JSON.stringify({username:credential.username,password:credential.password})});
+assert.equal(login.status,201);const logged=await login.json();assert.equal(logged.mustChangePassword,true);assert.match(login.headers.getSetCookie().join(' '),/HttpOnly/);
+const cookie=login.headers.getSetCookie().find(c=>c.startsWith('factoryos_sid=')).split(';')[0];
+assert.equal((await fetch(url+'/api/inventory/workflow/documents',{headers:{cookie}})).status,403);
+assert.equal((await fetch(url+'/api/inventory/control/counts',{headers:{cookie}})).status,403);
+const logout=await fetch(url+'/api/auth/logout',{method:'POST',headers:{origin:url,'content-type':'application/json',cookie,'x-csrf-token':logged.csrfToken},body:'{}'});assert.equal(logout.status,201);
+console.log('未登录401、同源登录/HttpOnly、首次改密限制403、退出会话：PASS；未打印或改写密码。');

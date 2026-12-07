@@ -1,0 +1,11 @@
+import{z}from'zod';
+import{date}from'../inventory/workflow.validation';
+const id=z.uuid(),key={requestKey:id},text=z.string().trim().min(1).max(150),money=z.string().regex(/^\d{1,12}(\.\d{1,2})?$/),quantity=z.string().regex(/^\d{1,12}(\.\d{1,6})?$/),rate=z.string().regex(/^(0(\.\d{1,8})?|1(\.0{1,8})?)$/);
+export const period=z.object({...key,code:text,startsOn:date,endsOn:date}).strict();
+export const config=z.object({kind:z.enum(['SOCIAL','FUND']),locality:text,employeeRate:rate,employerRate:rate,minimumBase:money,maximumBase:money}).strict();
+export const rule=z.object({...key,code:text,version:z.number().int().positive(),city:text,socialLocality:text,fundLocality:text,employmentSystem:text,effectiveFrom:date,effectiveTo:date,exampleReference:text,configs:z.array(config).max(2)}).strict();
+export const run=z.object({...key,periodId:id,ruleId:id,departmentId:id}).strict();
+export const action=z.object({...key,revision:z.number().int().positive()}).strict();
+export const line=action.extend({employeeId:id,socialBase:money.optional(),fundBase:money.optional(),taxInput:money.optional(),taxExampleReference:text}).strict();
+export const component=action.extend({lineId:id,kind:z.enum(['MONTHLY','TIME','PIECE','OVERTIME','ALLOWANCE','BONUS','DEDUCTION','ADJUSTMENT']),direction:z.enum(['ADD','DEDUCT']),quantity,unitAmount:quantity,unit:text,description:text,sourceFactKey:z.string().regex(/^SIM:[A-Za-z0-9:_-]{3,180}$/),adjustmentOfId:id.optional()}).strict();
+export const page=z.object({page:z.coerce.number().int().positive().default(1),q:z.string().max(100).default('')}).strict();

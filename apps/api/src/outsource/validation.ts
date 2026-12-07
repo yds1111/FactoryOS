@@ -1,0 +1,11 @@
+import{z}from'zod';
+import{date}from'../inventory/workflow.validation';
+const key={requestKey:z.uuid()},id=z.uuid(),note=z.string().trim().min(3).max(500);
+export const quantity=z.string().regex(/^(0|[1-9]\d{0,11})(\.\d{1,6})?$/),positive=quantity.refine(x=>Number(x)>0);
+export const action=z.object({...key,revision:z.number().int().positive(),note}).strict();
+export const query=z.object({page:z.coerce.number().int().min(1).default(1),pageSize:z.coerce.number().int().min(1).max(100).default(15),q:z.string().trim().max(100).optional(),status:z.enum(['DRAFT','SUBMITTED','APPROVED','CLOSED','CANCELLED']).optional()}).strict();
+export const order=z.object({...key,revision:z.number().int().positive().optional(),workOrderId:id,operationId:id.optional(),supplierId:id,productVersionId:id,externalLocationId:id,kind:z.enum(['PROCESS','ASSEMBLY']),plannedQuantity:positive,unitFee:quantity,currency:z.literal('CNY').default('CNY'),dueDate:date,instructions:note}).strict();
+export const issue=z.object({...key,orderId:id,balanceId:id,quantity:positive,businessDate:date,periodId:id,note}).strict();
+export const receipt=z.object({...key,issueId:id,goodQuantity:quantity,badQuantity:quantity,reworkQuantity:quantity,scrapQuantity:quantity,lossQuantity:quantity,mode:z.enum(['RETURN','DIRECT','REWORK']),destinationId:id.optional(),specificationVersion:z.string().trim().min(1).max(100),inspectionReference:z.string().trim().min(1).max(100),businessDate:date,periodId:id,note}).strict();
+export const report=z.object({...key,orderId:id,quantity:positive,kind:z.enum(['PROGRESS','REWORK','EXCEPTION']),workDate:date,externalReference:z.string().trim().min(1).max(100),note}).strict();
+export const link=z.object({...key,receiptId:id,deliveryLineId:id,note}).strict();

@@ -1,0 +1,10 @@
+import {z} from 'zod';
+import {key,qty} from '../procurement/validation';
+import {date} from '../inventory/workflow.validation';
+export const action=key.extend({revision:z.number().int().positive(),note:z.string().trim().min(3).max(500)}).strict();
+export const page=z.object({page:z.coerce.number().int().positive().default(1),pageSize:z.coerce.number().int().min(1).max(100).default(15),q:z.string().trim().max(100).default(''),status:z.string().max(30).optional(),orderId:z.uuid().optional()}).strict();
+export const delivery=key.extend({revision:z.number().int().positive().optional(),orderId:z.uuid(),contractVersionId:z.uuid().optional(),milestoneId:z.uuid().optional(),businessDate:date,periodId:z.uuid(),note:z.string().trim().min(3).max(500),lines:z.array(z.object({salesLineId:z.uuid(),balanceId:z.uuid(),quantity:qty}).strict()).min(1).max(50)}).strict();
+export const logistics=key.extend({deliveryId:z.uuid(),stage:z.enum(['SHIPPED','IN_TRANSIT','ARRIVED']),carrier:z.string().trim().min(1).max(80),trackingNumber:z.string().trim().min(2).max(100),externalReference:z.string().trim().min(2).max(100),occurredOn:date,note:z.string().trim().min(3).max(500)}).strict();
+export const acceptance=key.extend({deliveryId:z.uuid(),stage:z.enum(['SIGNED','ACCEPTED','REFUSED','REJECTED']),externalReference:z.string().trim().min(2).max(100),occurredOn:date,recipient:z.string().trim().min(1).max(80),note:z.string().trim().min(3).max(500),evidenceId:z.uuid().optional(),lines:z.array(z.object({deliveryLineId:z.uuid(),quantity:qty}).strict()).min(1).max(50)}).strict();
+export const returns=key.extend({deliveryId:z.uuid(),externalReference:z.string().trim().min(2).max(100),businessDate:date,periodId:z.uuid(),reason:z.string().trim().min(3).max(500),lines:z.array(z.object({deliveryLineId:z.uuid(),locationId:z.uuid(),quantity:qty}).strict()).min(1).max(50)}).strict();
+export const milestone=key.extend({projectId:z.uuid(),code:z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{1,39}$/),name:z.string().trim().min(2).max(100),dueDate:date}).strict();

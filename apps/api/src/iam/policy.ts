@@ -1,4 +1,10 @@
+import { OA_PERMISSIONS } from '../oa/permissions';
+import { EQUIPMENT_PERMISSIONS } from '../equipment/permissions';
+import{PLANNING_PERMISSIONS}from'../planning/permissions';
+import{PERSONNEL_PERMISSIONS}from'../personnel/permissions';
+import{QUALITY_PERMISSIONS}from'../quality/permissions';
 import { SetMetadata } from '@nestjs/common';
+import { OUTSOURCE_PERMISSIONS } from '../outsource/permissions';
 import type { Prisma, DataScope } from '@prisma/client';
 import type { Request } from 'express';
 import { MASTER_PERMISSIONS } from '../master/permissions';
@@ -6,12 +12,28 @@ import { BUSINESS_PERMISSIONS } from '../business/permissions';
 import { WORKPLACE_PERMISSIONS } from '../workplace/permissions';
 import { PLM_PERMISSIONS } from '../plm/permissions';
 import { isSensitivePermission, SENSITIVE_PERMISSIONS } from './sensitive-policy';
+import { INVENTORY_PERMISSIONS } from '../inventory/permissions';
+import { PRODUCTION_PERMISSIONS } from '../production/permissions';
+import { DELIVERY_PERMISSIONS } from '../delivery/permissions';
+import { INCOMING_PERMISSIONS } from '../incoming/permissions';
+import { PROCUREMENT_PERMISSIONS } from '../procurement/permissions';
 
 export const Public = () => SetMetadata('public', true);
 export const Require = (permission: string) => SetMetadata('permission', permission);
 export const SessionOnly = () => Require('session');
 export const SensitiveAllowed = () => SetMetadata('passwordChangeAllowed', true);
 export const PERMISSIONS = {
+ ...OA_PERMISSIONS,
+ ...EQUIPMENT_PERMISSIONS,
+ ...PLANNING_PERMISSIONS,
+  ...PERSONNEL_PERMISSIONS,
+  ...QUALITY_PERMISSIONS,
+  ...OUTSOURCE_PERMISSIONS,
+  ...PRODUCTION_PERMISSIONS,
+  ...DELIVERY_PERMISSIONS,
+  ...INCOMING_PERMISSIONS,
+  ...PROCUREMENT_PERMISSIONS,
+  ...INVENTORY_PERMISSIONS,
   ...SENSITIVE_PERMISSIONS,
   ...PLM_PERMISSIONS,
   ...WORKPLACE_PERMISSIONS,

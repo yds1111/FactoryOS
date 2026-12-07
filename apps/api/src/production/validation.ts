@@ -1,0 +1,17 @@
+import {z} from 'zod';
+import {key,qty} from '../procurement/validation';
+import {date} from '../inventory/workflow.validation';
+import {price,quantity} from '../business/validation';
+export const action=key.extend({revision:z.number().int().positive(),note:z.string().trim().min(3).max(500)}).strict();
+export const page=z.object({page:z.coerce.number().int().positive().default(1),pageSize:z.coerce.number().int().min(1).max(100).default(15),q:z.string().max(100).default(''),status:z.string().max(30).optional()}).strict();
+export const routing=key.extend({code:z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{1,39}$/),version:z.number().int().positive(),productVersionId:z.uuid(),effectiveFrom:date,effectiveTo:date.optional(),note:z.string().trim().min(3).max(500),steps:z.array(z.object({code:z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{1,30}$/),name:z.string().trim().min(1).max(100),workCenter:z.string().trim().min(1).max(100),qualificationId:z.uuid().optional(),instructions:z.string().trim().min(1).max(3000)}).strict()).min(1).max(30)}).strict();
+export const release=action.extend({routingVersionId:z.uuid()}).strict();
+export const operationAction=action.extend({assigneeId:z.uuid().optional()}).strict();
+export const report=key.extend({revision:z.number().int().positive().optional(),operationId:z.uuid(),measurementSource:z.enum(['FIRST_PASS','REWORK']),workDate:date,startMinute:z.number().int().min(0).max(1439),endMinute:z.number().int().min(1).max(1440),goodQuantity:price,badQuantity:price,scrapQuantity:price,content:z.string().trim().min(1).max(8000),exception:z.string().max(4000).default('')}).strict().refine(x=>x.endMinute>x.startMinute);
+export const review=action.extend({decision:z.enum(['APPROVED','RETURNED'])}).strict();
+export const material=key.extend({executionId:z.uuid(),operationId:z.uuid().optional(),kind:z.enum(['ISSUE','RETURN']),businessDate:date,periodId:z.uuid(),note:z.string().trim().min(3).max(500),lines:z.array(z.object({bomLineId:z.uuid(),balanceId:z.uuid().optional(),sourceIssueLineId:z.uuid().optional(),locationId:z.uuid().optional(),quantity:qty}).strict()).min(1).max(50)}).strict();
+export const receipt=key.extend({executionId:z.uuid(),customerId:z.uuid().optional(),locationId:z.uuid(),businessDate:date,periodId:z.uuid(),quantityScale:z.number().int().min(0).max(4),note:z.string().trim().min(3).max(500)}).strict();
+export const inspection=key.extend({receiptId:z.uuid(),goodQuantity:price,badQuantity:price,note:z.string().trim().min(3).max(500)}).strict();
+export const qualityRelease=action.extend({businessDate:date,periodId:z.uuid()}).strict();
+export const inspectionAction=action.extend({businessDate:date.optional(),periodId:z.uuid().optional()}).strict();
+export {quantity};

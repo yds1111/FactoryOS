@@ -39,7 +39,7 @@ export class WorkplaceService {
     if (!scope || scope === 'SELF') throw new ForbiddenException('此操作需要团队管理权限');
     return scope === 'ALL' ? {} : { departmentId: actor.employee.departmentId };
   }
-  private taskScope(actor: Principal) {
+  taskScope(actor: Principal) {
     const scope = scopeFor(actor, 'task.read');
     if (!scope) throw new ForbiddenException();
     return scope === 'ALL' ? {} : scope === 'DEPARTMENT' ? { departmentId: actor.employee.departmentId } : { assigneeId: actor.employeeId };
@@ -81,6 +81,7 @@ export class WorkplaceService {
       const assignee = await tx.employee.findFirst({ where: { id: input.assigneeId, active: true, department: { active: true }, user: { enabled: true }, ...this.department(actor, 'task.assign') } });
       if (!assignee) throw new NotFoundException('员工不可用或不在授权部门');
       if (input.workOrderId) {
+        if(await tx.productionExecution.count({where:{workOrderId:input.workOrderId}}))throw new ConflictException('该工单采用工序派工，请在生产工作台分配工序');
         const work = await tx.businessDocument.findFirst({ where: { id: input.workOrderId, kind: 'WORK_ORDER', departmentId: assignee.departmentId, status: { in: ['RELEASED','IN_PROGRESS'] } } });
         if (!work) throw new ConflictException('工单未下达、已结束或部门不匹配');
         const allocated = await tx.employeeTask.aggregate({ where: { workOrderId: work.id }, _sum: { plannedQuantity: true } });
@@ -123,12 +124,14 @@ export class WorkplaceService {
     if (input.workDate > today()) throw new ConflictException('不能填写未来日期的工作记录');
     return this.run(req, 'report.write', async (tx, actor) => {
       const before = id ? await this.report(tx, actor, id, true) : undefined;
+      if(before?.operationId)throw new ConflictException('工序报工请在工序生产工作台编辑，不能改变计量口径');
       if (before && (before.revision !== expected || !['DRAFT','RETURNED'].includes(before.status) || before.kind !== input.kind || before.taskId !== (input.taskId ?? null))) throw new ConflictException('只能修改自己的草稿或退回记录，类别及任务不可更换');
       let task;
       if (input.taskId) {
         task = await tx.employeeTask.findFirst({ where: { id: input.taskId, assigneeId: actor.employeeId, departmentId: actor.employee.departmentId, status: 'OPEN' }, include: { workOrder: true } });
         if (!task || task.kind !== (input.kind === 'DAILY' ? 'GENERAL' : 'PRODUCTION')) throw new ConflictException('任务不可用或与日报/报工类型不符');
         if (task.workOrder && !['RELEASED','IN_PROGRESS'].includes(task.workOrder.status)) throw new ConflictException('工单未下达或已结束');
+        if(task.workOrderId&&await tx.productionExecution.count({where:{workOrderId:task.workOrderId}}))throw new ConflictException('该工单采用工序计量，请从工序报工，不得再累计工单级产量');
       }
       if (input.kind === 'DAILY' && !task && input.progress) throw new ConflictException('没有任务时不能填写任务进度');
       const good = new Prisma.Decimal(input.kind === 'PRODUCTION' ? input.goodQuantity : 0), bad = new Prisma.Decimal(input.kind === 'PRODUCTION' ? input.badQuantity : 0), completed = new Prisma.Decimal(input.kind === 'PRODUCTION' ? input.completedQuantity : 0);
@@ -148,6 +151,7 @@ export class WorkplaceService {
     const input = submitInput.parse(body);
     return this.run(req, 'report.write', async (tx, actor) => {
       const row = await this.report(tx, actor, id, true);
+      if(row.operationId)throw new ConflictException('工序报工请从工序工作台提交');
       const duplicate = await tx.reportSubmission.findUnique({ where: { requestKey: input.requestKey } });
       if (duplicate) {
         if (duplicate.reportId !== id) throw new ConflictException('提交凭据已用于其他记录');
@@ -170,6 +174,7 @@ export class WorkplaceService {
     return this.run(req, 'report.review', async (tx, actor) => {
       const row = await tx.workReport.findFirst({ where: { id, ...this.department(actor, 'report.review') }, include: { task: { include: { workOrder: true } }, author: { include: { employee: true } } } });
       if (!row) throw new NotFoundException('记录不在授权团队');
+      if(row.operationId)throw new ConflictException('工序报工请从工序工作台审核，避免重复累计工单产量');
       if (row.authorId === actor.id) throw new ForbiddenException('不能审核自己的记录');
       if (row.status !== 'SUBMITTED' || row.revision !== input.revision) throw new ConflictException('记录已审核或版本已变化');
       if (input.decision === 'APPROVED') {
@@ -179,6 +184,7 @@ export class WorkplaceService {
           const task = row.task;
           if (task.status !== 'OPEN' || task.assigneeId !== row.author.employeeId || task.departmentId !== row.departmentId) throw new ConflictException('任务已完成或归属变化，请退回处理');
           if (row.kind === 'PRODUCTION') {
+            if(task.workOrderId&&await tx.productionExecution.count({where:{workOrderId:task.workOrderId}}))throw new ConflictException('工序工单禁止旧工单级报工累计');
             const work = task.workOrder;
             if (!work || !['RELEASED','IN_PROGRESS'].includes(work.status)) throw new ConflictException('工单已结束，不能更新进度');
             const good = task.approvedGood.plus(row.goodQuantity), bad = task.approvedBad.plus(row.badQuantity), completed = good.plus(bad);

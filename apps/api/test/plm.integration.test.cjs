@@ -126,6 +126,36 @@ test('真实PostgreSQL研发BOM生效与历史追溯',{skip:process.env.PLM_INTE
   assert.equal(traced.materialRequirements[0].quantity,fixed(scaled*scaled,8));
   assert.equal(traced.materialRequirements[0].substitutes[0].quantity,fixed(scaled*scaled*scaled,12));
  });
+ await t.test('研发项目完成后可查历史，删除保留任务、图纸和工单引用',async()=>{
+  const path='/plm/projects/'+project.id;
+  const completed=await ok(path,'PATCH',{...projectBody,status:'COMPLETED',revision:project.revision},sup);
+  assert.equal(completed.status,'COMPLETED');
+  assert.equal((await call(path+'/history','GET',undefined,other)).status,404);
+  assert.equal((await call(path,'DELETE',{revision:project.revision},sup)).status,409);
+  assert.equal((await call(path,'DELETE',{revision:completed.revision},other)).status,404);
+  assert.equal((await call(path,'DELETE',{revision:completed.revision},emp)).status,403);
+  const removed=await ok(path,'DELETE',{revision:completed.revision},sup);
+  assert.ok(removed.deletedAt);
+  assert.equal((await ok(path,'DELETE',{revision:completed.revision},sup)).revision,removed.revision);
+  assert.equal((await ok('/plm/projects','GET',undefined,sup)).items.some(x=>x.id===project.id),false);
+  for(const view of ['COMPLETED','DELETED'])assert.ok((await ok('/plm/projects?view='+view,'GET',undefined,sup)).items.some(x=>x.id===project.id));
+  const retained=await ok(path,'GET',undefined,sup);
+  assert.ok(retained.tasks.some(x=>x.id===task.id));
+  assert.ok(retained.designs.some(x=>x.id===design.id));
+  const entries=await ok(path+'/history','GET',undefined,sup);
+  for(const event of ['plm.project.completed','plm.project.deleted','plm.task.saved'])assert.ok(entries.items.some(x=>x.action===event));
+  assert.equal(entries.items.filter(x=>x.action==='plm.project.deleted').length,1);
+  assert.equal((await db.businessDocument.findUnique({where:{id:work.id}})).bomRevisionId,design.id);
+ });
+ await t.test('删除进行中研发项目后拒绝新增任务或设计，记录仍可查询',async()=>{
+  const draft=await ok('/plm/projects','POST',{...projectBody,name:'虚构待删除研发项目'},admin);
+  const path='/plm/projects/'+draft.id;
+  assert.equal((await call(path,'DELETE',{revision:draft.revision},admin,{'x-csrf-token':''})).status,403);
+  await ok(path,'DELETE',{revision:draft.revision},admin);
+  assert.equal((await call(path+'/designs','POST',designBody,admin)).status,409);
+  assert.equal((await call(path+'/tasks','POST',{title:'试图在已删除项目新增任务',assignedToId:projectBody.responsibleId,dueDate:projectBody.dueDate},sup)).status,409);
+  assert.equal((await ok(path,'GET',undefined,sup)).status,'ACTIVE');
+ });
  await t.test('独立数据库连接验证持久化、审计、分页和禁用账号',async()=>{
   const reconnect=new PrismaClient();try{const saved=await reconnect.businessDocument.findUnique({where:{id:work.id},include:{bomRevision:{include:{lines:true}}}});assert.equal(saved.bomRevisionId,design.id);assert.equal(saved.bomRevision.lines[0].quantity.toString(),'0.1');}finally{await reconnect.$disconnect();}
   const history=await ok(`/plm/designs/${design.id}/history`,'GET',undefined,boss);for(const action of ['plm.design.edited','plm.file.uploaded','plm.design.status'])assert.ok(history.some(h=>h.action===action));

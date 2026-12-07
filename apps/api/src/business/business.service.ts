@@ -7,6 +7,7 @@ import { securityLock } from '../iam/auth.service';
 import { AuthRequest, Principal, scopeFor, userInclude } from '../iam/policy';
 import { validateAttachment } from '../master/file-validation';
 import { effectiveBom } from '../plm/effective-bom';
+import {bindRouting} from '../production/domain';
 import { Kind, kinds, prefixes, salesInput, planInput, contractInput, workInput, listInput, transitionInput, revision } from './validation';
 
 type Tx = Prisma.TransactionClient;
@@ -38,7 +39,7 @@ export class BusinessService {
       throw e;
     }
   }
-  private scope(actor: Principal, permission: string): Prisma.BusinessDocumentWhereInput {
+  scope(actor: Principal, permission: string): Prisma.BusinessDocumentWhereInput {
     const scope = scopeFor(actor, permission);
     if (!scope) throw new ForbiddenException('无权访问此类记录');
     return scope === 'ALL' ? {} : scope === 'DEPARTMENT' ? { departmentId: actor.employee.departmentId } : { OR: [{ createdById: actor.id }, { responsibleId: actor.employeeId }] };
@@ -102,12 +103,14 @@ export class BusinessService {
       return tx.documentLine.findMany({ where: { document: { OR: allowed, code: { contains: input.q, mode: 'insensitive' } } }, select: { id: true, productVersionId: true, quantity: true, position: true, document: { select: { code: true, productionMode: true } }, productVersion: { select: { name: true, version: true } } }, orderBy: { id: 'asc' }, ...page });
     });
   }
-  save(req: AuthRequest, kind: Kind, body: unknown, id?: string) {
+  save(req: AuthRequest, kind: Kind, body: unknown, id?: string) { return this.run(req,kind,'write',(tx,actor)=>this.saveInTransaction(tx,actor,req,kind,body,id)); }
+  async saveInTransaction(tx:Tx,actor:Principal,req:AuthRequest,kind:Kind,body:unknown,id?:string,planningOrderId?:string){
+    if(!scopeFor(actor, `${prefixes[kind]}.write`))throw new ForbiddenException();
     const object = z.record(z.string(), z.unknown()).parse(body);
     const expected = id ? revision.parse(object.revision) : undefined;
     const raw = { ...object }; if (id) delete raw.revision;
     const input = kind === 'sales' ? salesInput.parse(raw) : kind === 'plans' ? planInput.parse(raw) : kind === 'contracts' ? contractInput.parse(raw) : workInput.parse(raw);
-    return this.run(req, kind, 'write', async (tx, actor) => {
+
       const before = id ? await this.record(tx, actor, kind, id, 'write') : null;
       if (before && (before.revision !== expected || !(kind === 'contracts' ? ['DRAFT','REJECTED','APPROVED'] : ['DRAFT']).includes(before.status))) throw new ConflictException('单据已变化或当前状态不能编辑');
       const owner = await tx.employee.findFirst({ where: { id: input.responsibleId, active: true, department: { active: true } } });
@@ -146,10 +149,12 @@ export class BusinessService {
         const parsed = workInput.parse(raw);
         const product = await this.product(tx, actor, parsed.productVersionId);
         const bom = await effectiveBom(tx, parsed.productVersionId, parsed.startDate, parsed.bomRevisionId);
+        let planning=null;
+        if(planningOrderId){planning=await tx.plannedOrder.findFirst({where:{id:planningOrderId,kind:'MAKE',status:'APPROVED',productVersionId:parsed.productVersionId,run:{departmentId}},include:{demand:{include:{mpsLine:true}}}});if(!planning||!planning.quantity.eq(parsed.plannedQuantity)||planning.bomRevisionId!==bom.id||before||parsed.startDate.getTime()!==planning.startOn.getTime()||parsed.dueDate.getTime()!==planning.dueDate.getTime())throw new ConflictException('计划转单来源、数量或版本不匹配');data.planningOrderId=planning.id;}
         data.bomRevisionId = bom.id;
         data.startDate = parsed.startDate; data.productionMode = parsed.productionMode; data.productVersionId = parsed.productVersionId; data.plannedQuantity = new Prisma.Decimal(parsed.plannedQuantity); data.sourceLineId = parsed.sourceLineId ?? null;
         if (before && (before.sourceLineId ?? undefined) !== parsed.sourceLineId) throw new ConflictException('工单来源不可更换');
-        if (parsed.productionMode === 'MTO' && !parsed.sourceLineId) throw new ConflictException('MTO工单必须关联已确认销售明细');
+        if (parsed.productionMode === 'MTO' && !parsed.sourceLineId && !planning) throw new ConflictException('MTO工单必须关联已确认销售明细');
         if (parsed.productionMode === 'MTS' && product.businessType !== 'OWN_PRODUCT') throw new ConflictException('MTS工单仅支持自主产品');
         if (parsed.sourceLineId) {
           const line = await tx.documentLine.findUnique({ where: { id: parsed.sourceLineId }, include: { document: true } });
@@ -162,6 +167,7 @@ export class BusinessService {
         }
       }
       const row = before ? await tx.businessDocument.update({ where: { id: before.id }, data }) : await tx.businessDocument.create({ data });
+      if(planningOrderId){const po=await tx.plannedOrder.findUniqueOrThrow({where:{id:planningOrderId}});if(!po.routingVersionId)throw new ConflictException('计划工单须固定批准路线');await bindRouting(tx,row.id,actor.id,po.routingVersionId);}
       if (kind === 'sales' || kind === 'plans') {
         await tx.documentLine.deleteMany({ where: { documentId: row.id } });
         await tx.documentLine.createMany({ data: lines.map(line => ({ ...line, documentId: row.id })) });
@@ -172,13 +178,13 @@ export class BusinessService {
       }
       await this.log(tx, req, row.id, before ? 'edited' : 'created', { kind, revision: row.revision, version: row.currentVersion, totalAmount: row.totalAmount.toString() });
       return tx.businessDocument.findUniqueOrThrow({ where: { id: row.id }, include: details });
-    });
   }
   transition(req: AuthRequest, kind: Kind, id: string, body: unknown) {
     const input = transitionInput.parse(body);
     const action = kind === 'contracts' && ['APPROVED','REJECTED'].includes(input.status) ? 'approve' : 'write';
     return this.run(req, kind, action, async (tx, actor) => {
       const row = await this.record(tx, actor, kind, id, action);
+      if(kind==='sales'&&input.status==='CANCELLED'&&await tx.delivery.count({where:{orderId:id,status:{not:'CANCELLED'}}}))throw new ConflictException('此订单已有交付分配，请先处理交付或退货，不可直接取消');
       if (row.revision !== input.revision || !flows[kind][row.status]?.includes(input.status)) throw new ConflictException('状态流转不允许或单据已变化');
       if (action === 'approve' && (row.createdById === actor.id || row.responsibleId === actor.employeeId)) throw new ForbiddenException('合同创建人及负责人不能自审');
       if (action === 'approve' && await tx.auditLog.findFirst({ where: { targetId: id, actorId: actor.id, action: { in: ['business.created','business.edited'] }, details: { path: ['version'], equals: row.currentVersion! } } })) throw new ForbiddenException('当前合同版本的编辑人不能自审');
@@ -199,9 +205,15 @@ export class BusinessService {
       if (kind === 'works' && input.status === 'RELEASED') {
         if (!row.bomRevisionId || !row.productVersionId || !row.startDate) throw new ConflictException('工单须先选择有效产品/BOM版本；历史未关联工单不自动补填');
         await effectiveBom(tx,row.productVersionId,row.startDate,row.bomRevisionId);
+        const execution=await bindRouting(tx,row.id,actor.id);
+        if(execution){const scope=scopeFor(actor,'production.release');if(!scope||scope==='DEPARTMENT'&&row.departmentId!==actor.employee.departmentId||scope==='SELF'&&row.createdById!==actor.id)throw new ForbiddenException('工序模式下达还需要生产下达权限');}
         if (!row.productVersionId || !(await tx.productVersion.findUnique({ where: { id: row.productVersionId }, include: { product: true } }))?.product.active) throw new ConflictException('产品已停用');
       }
       if (kind === 'works' && input.status === 'COMPLETED' && !row.approvedGood.plus(row.approvedBad).equals(row.plannedQuantity!)) throw new ConflictException('只有已审核报工达到计划数量才能完成工单');
+      if(kind==='works'&&input.status==='COMPLETED'&&await tx.workOrderOperation.count({where:{execution:{workOrderId:id},status:{not:'COMPLETED'}}}))throw new ConflictException('工序尚未全部完工，不能结束工单');
+      if(kind==='works'&&input.status==='CANCELLED'&&await tx.outsourceOrder.count({where:{workOrderId:id,status:{not:'CANCELLED'}}}))throw new ConflictException('工单已有外协交接来源，不能直接取消');
+      if(kind==='works'&&input.status==='COMPLETED'&&await tx.outsourceOrder.count({where:{workOrderId:id,status:{notIn:['CLOSED','CANCELLED']}}}))throw new ConflictException('外协交接尚未结清，不能结束工单');
+      if(kind==='works'&&input.status==='CANCELLED'&&await tx.productionExecution.count({where:{workOrderId:id}}))throw new ConflictException('工序工单已固定执行快照，不能直接取消');
       if (kind === 'works' && input.status === 'CANCELLED' && await tx.employeeTask.count({ where: { workOrderId: id } })) throw new ConflictException('工单已经派工，不能直接取消');
       const updated = await tx.businessDocument.update({ where: { id }, data: { status: input.status, revision: { increment: 1 } } });
       await this.log(tx, req, id, 'status', { from: row.status, to: input.status, note: input.note, version: row.currentVersion });

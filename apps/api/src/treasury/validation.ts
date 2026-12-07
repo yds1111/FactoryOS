@@ -1,0 +1,18 @@
+import{z}from'zod';import{date}from'../inventory/workflow.validation';
+const id=z.uuid(),key={requestKey:id},text=z.string().trim().min(1).max(180),money=z.string().regex(/^\d{1,15}(\.\d{1,2})?$/),side=z.enum(['AR','AP']);
+export const policy=z.object({...key,version:z.number().int().positive(),arTrigger:z.enum(['ACCEPTANCE','INVOICE']),apTrigger:z.enum(['ACCEPTED','INVOICE']),effectiveFrom:date,effectiveTo:date}).strict();
+export const invoice=z.object({...key,side,customerId:id.optional(),supplierId:id.optional(),invoiceKey:z.string().regex(/^SIM:[A-Za-z0-9:_-]{3,140}$/),businessDate:date,amount:money,evidenceReference:text}).strict();
+export const candidate=z.object({...key,policyId:id,side,kind:z.enum(['CHARGE','CREDIT']),receivableSourceId:id.optional(),payableSourceId:id.optional(),invoiceId:id.optional(),dueDate:date,amount:money,description:text}).strict();
+export const recognition=z.object({...key,candidateId:id,originalId:id.optional()}).strict();
+export const action=z.object({...key,revision:z.number().int().positive()}).strict();
+export const account=z.object({...key,name:text,kind:z.enum(['BANK','CASH']),maskedReference:z.string().regex(/^SIM:[A-Za-z0-9*_:-]{3,100}$/),openingBalance:money.optional(),openingEvidence:text}).strict();
+export const payment=z.object({...key,accountId:id,side,kind:z.enum(['STANDARD','REFUND']),direction:z.enum(['IN','OUT']),customerId:id.optional(),supplierId:id.optional(),amount:money,businessDate:date,expectedDate:date,description:text,refundItemId:id.optional(),dimensions:z.array(z.object({orderId:id.optional(),milestoneId:id.optional(),productVersionId:id.optional(),amount:money,description:text}).strict()).max(100).default([])}).strict();
+export const execute=action.extend({executionReference:z.string().regex(/^SIM:[A-Za-z0-9:_-]{3,140}$/)}).strict();
+export const allocation=z.object({...key,debitItemId:id,creditItemId:id,amount:money,reason:text}).strict();
+export const reverse=z.object({...key,reason:text}).strict();
+export const statement=z.object({...key,accountId:id,statementKey:z.string().regex(/^SIM:[A-Za-z0-9:_-]{3,140}$/),lines:z.array(z.object({externalId:z.string().regex(/^SIM:[A-Za-z0-9:_-]{3,140}$/),businessDate:date,direction:z.enum(['IN','OUT']),amount:money,description:text}).strict()).min(1).max(500)}).strict();
+export const reconcile=z.object({...key,paymentId:id,statementLineId:id}).strict();
+export const difference=z.object({...key,statementLineId:id,reason:text}).strict();
+export const resolve=action.extend({resolution:text}).strict();
+export const query=z.object({page:z.coerce.number().int().positive().default(1),q:z.string().max(100).default('')}).strict();
+export const asof=z.object({asOf:date}).strict();

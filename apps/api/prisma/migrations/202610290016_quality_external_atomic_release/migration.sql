@@ -1,0 +1,6 @@
+-- External posting allocates inventoryId after writing movements within the same transaction.
+-- The existing deferred exact-source constraints still require the final FK and quantities.
+CREATE OR REPLACE FUNCTION quality_authorized_release(document_id text,lot_id text) RETURNS boolean LANGUAGE sql STABLE AS $$
+ SELECT EXISTS(SELECT 1 FROM "QualityDispositionAction" x JOIN "QualityRecord" r ON r.id=x."recordId" JOIN "StockBalance" b ON b.id=x."balanceId" JOIN "InventoryDocument" d ON d.id=x."inventoryId" WHERE x."inventoryId"=document_id AND b."lotId"=lot_id AND r."lotId"=lot_id AND r.status='APPROVED' AND x.status IN ('APPROVED','POSTED') AND x.kind IN ('CONCESSION','RELEASE') AND x."approvedById" IS NOT NULL AND x."approvedById"<>x."createdById" AND d."sourceFactKey"='quality:'||x.id AND d.kind='QUALITY')
+ OR EXISTS(SELECT 1 FROM "OutsourceReceipt" r JOIN "OutsourceIssue" i ON i.id=r."issueId" JOIN "StockBalance" b ON b.id=i."balanceId" JOIN "InventoryDocument" d ON d."sourceFactKey"='outsource:quality:'||r.id WHERE d.id=document_id AND b."lotId"=lot_id AND r.status IN ('APPROVED','POSTED') AND r."approvedById" IS NOT NULL AND r."approvedById"<>r."createdById" AND r."goodQuantity">0 AND d.kind='QUALITY' AND d."createdById"=r."createdById" AND d."approvedById"=r."approvedById" AND d."businessDate"=r."businessDate" AND d."periodId"=r."periodId")
+$$;

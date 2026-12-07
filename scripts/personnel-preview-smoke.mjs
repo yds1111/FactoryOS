@@ -1,0 +1,8 @@
+import assert from 'node:assert/strict';
+const origin=new URL(process.env.WEB_TEST_URL??'http://127.0.0.1:3311');
+if(origin.protocol!=='http:'||!['127.0.0.1','localhost'].includes(origin.hostname)||origin.username||origin.password)throw new Error('只检查本机隔离验收站点');
+const get=p=>fetch(new URL(p,origin),{signal:AbortSignal.timeout(10000)});
+const ready=await get('/api/health/ready');assert.equal(ready.status,200);assert.equal((await ready.json()).database,'connected');
+for(const path of ['/','/personnel','/organization','/workplace']){const r=await get(path);assert.equal(r.status,200);const html=await r.text();if(path==='/personnel')assert.ok(html.includes('返回首页'));console.log('PASS 页面 '+path);}
+for(const path of ['/api/personnel/self','/api/personnel/options','/api/personnel/employees','/api/personnel/contracts','/api/personnel/reminders','/api/personnel/handovers','/api/personnel/private/00000000-0000-4000-8000-000000000001'])assert.equal((await get(path)).status,401);
+console.log('PASS 数据库就绪、同源代理和7个人事未登录访问拦截');

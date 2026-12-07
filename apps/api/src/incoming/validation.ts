@@ -1,0 +1,11 @@
+import {z} from 'zod';
+import {date} from '../inventory/workflow.validation';
+import {key,qty,price} from '../procurement/validation';
+export const action=key.extend({revision:z.number().int().positive(),note:z.string().trim().min(3).max(500)}).strict();
+export const page=z.object({page:z.coerce.number().int().positive().default(1),pageSize:z.coerce.number().int().min(1).max(100).default(15),q:z.string().trim().max(100).default(''),status:z.string().max(30).optional()}).strict();
+export const spec=key.extend({code:z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{1,39}$/),version:z.number().int().positive(),productVersionId:z.uuid(),effectiveOn:date,checks:z.array(z.object({code:z.string().regex(/^[A-Z0-9_-]{1,30}$/),name:z.string().trim().min(1).max(100),requirement:z.string().trim().min(1).max(300)}).strict()).min(1).max(30)}).strict();
+export const receipt=key.extend({kind:z.enum(['PURCHASE','CUSTOMER']),customerId:z.uuid().optional(),externalReference:z.string().trim().min(2).max(100),businessDate:date,periodId:z.uuid(),note:z.string().trim().min(3).max(500),lines:z.array(z.object({purchaseArrivalId:z.uuid().optional(),productVersionId:z.uuid(),quantity:qty,quantityScale:z.number().int().min(0).max(6),externalLotCode:z.string().trim().min(1).max(100),locationId:z.uuid(),specId:z.uuid()}).strict()).min(1).max(50)}).strict();
+export const inspection=key.extend({receiptLineId:z.uuid(),acceptedQuantity:price,rejectedQuantity:price,note:z.string().trim().min(3).max(500),results:z.array(z.object({checkCode:z.string().max(30),observation:z.string().trim().min(1).max(500),passed:z.boolean()}).strict()).min(1).max(30)}).strict();
+export const disposition=action.extend({businessDate:date,periodId:z.uuid()}).strict();
+export const returns=key.extend({receiptLineId:z.uuid(),balanceId:z.uuid(),quantity:qty,businessDate:date,periodId:z.uuid(),reason:z.string().trim().min(3).max(500)}).strict();
+export const tolerance=key.extend({orderLineId:z.uuid(),maximumQuantity:qty,reason:z.string().trim().min(3).max(500)}).strict();

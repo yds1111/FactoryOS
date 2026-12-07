@@ -2,6 +2,12 @@
 
 日期：2026-10-26。状态：设计，未开发、未迁移、未运行数据库验收。依赖[本地化](CN-LOCALIZATION.md)、[集成设计](data-integration-design.md)、[升级路线](erp-upgrade-roadmap.md)。SQL仅供[审阅](drafts/R1-INVENTORY.sql.review)，不在Prisma迁移目录，不可直接部署。
 
+后续实施状态（2026-10-27）：R1-A核心数据层及仓库/库位管理已在隔离库通过验收，实际字段、迁移、权限和阶段限制见[R1-A验收](R1-A-VALIDATION.md)。本文仍为完整R1目标规格，不代表单据审批、盘点、预留耗用等已全部交付；历史审阅SQL仍不可执行。
+
+2026-10-28：单据、占用、冻结和反向过账闭环已补齐，实际权限与阶段限制见[R1-B验收](R1-B-VALIDATION.md)。历史审阅SQL继续保留不可执行标识，不代替正式增量迁移。
+
+2026-10-28 R1-C：盘点/差额流水、台账导出、安全库存、基础审批通知及只读重建核验已完成，数量和安全门槛见[R1整体验收](R1-VALIDATION.md)。当前采用冻结式盘点及基本单位录入；包装换算目录、滚动盘点和后续跨域自动集成不包含在该结论内。
+
 ## 1. 现有模型复用及前置门槛
 
 继续使用Product、不可变ProductVersion、Customer、Supplier、Department、User、BusinessDocument、DocumentLine、BomRevision。现有6个迁移不改。新工单仍固定产品与BOM版本；库存批次引用实际产品版本，实际耗用另建追溯，不覆盖BOM。遗留无BOM工单保持未知，不补造历史。现有报工审核只更新原进度，不因本设计自动入库。

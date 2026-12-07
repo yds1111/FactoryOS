@@ -1,0 +1,16 @@
+import{z}from'zod';
+import{date}from'../inventory/workflow.validation';
+const id=z.uuid(),key={requestKey:id},text=z.string().trim().min(1).max(200),money=z.string().regex(/^\d{1,16}(\.\d{1,2})?$/);
+export const book=z.object({...key,code:text,name:text,entityName:text,departmentId:id,startsOn:date,standardChoice:z.enum(['UNCONFIRMED','ASBE','SMALL_ENTERPRISE']),taxpayerChoice:z.enum(['UNCONFIRMED','GENERAL','SMALL_SCALE'])}).strict();
+export const account=z.object({...key,code:text,name:text,parentId:id.optional(),kind:z.enum(['ASSET','LIABILITY','EQUITY','COST','INCOME','EXPENSE']),normalSide:z.enum(['DEBIT','CREDIT'])}).strict();
+export const period=z.object({...key,code:text,startsOn:date,endsOn:date}).strict();
+export const action=z.object({...key,revision:z.number().int().positive()}).strict();
+export const line=z.object({accountId:id,summary:text,debit:money,credit:money}).strict();
+export const journal=z.object({...key,periodId:id,kind:z.enum(['OPENING','MANUAL']),businessDate:date,description:text,evidenceReference:text,zeroOpening:z.boolean().default(false),lines:z.array(line).max(200)}).strict();
+export const edit=journal.omit({requestKey:true,periodId:true,kind:true,businessDate:true}).extend({requestKey:id,revision:z.number().int().positive()}).strict();
+export const reversal=action.extend({periodId:id,businessDate:date,description:text,evidenceReference:text}).strict();
+export const rule=z.object({...key,code:text,version:z.number().int().positive(),eventType:z.string().regex(/^SIM:[A-Z_]{2,60}$/),debitAccountId:id,creditAccountId:id,effectiveFrom:date,effectiveTo:date}).strict();
+export const event=z.object({...key,sourceKey:z.string().regex(/^SIM:[A-Za-z0-9:_-]{3,160}$/),sourceType:z.string().regex(/^SIM:[A-Z_]{2,60}$/),sourceId:text,sourceRevision:z.number().int().positive(),businessDate:date,amount:money,description:text}).strict();
+export const candidate=z.object({...key,ruleId:id,periodId:id}).strict();
+export const query=z.object({page:z.coerce.number().int().positive().default(1),q:z.string().max(100).default('')}).strict();
+export const report=z.object({from:date,to:date,accountId:id.optional()}).strict();

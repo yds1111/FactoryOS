@@ -2,13 +2,8 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-
-const modules: Record<string, string> = {
-  '/': '首页', '/organization': '组织与权限', '/master': '基础档案',
-  '/business': '订单、合同与生产计划', '/workplace': '员工工作台', '/plm': '产品研发 PLM',
-  '/account': '修改密码', '/account-management': '账号管理',
-  '/account-help': '账号开通说明', '/forgot-password': '忘记密码', '/reset-password': '重置密码',
-};
+import { ArrowLeftOutlined } from '@ant-design/icons';
+import { groupForPath, titleForPath } from './module-directory';
 type Location = { pathname: string; parts: string[] };
 const LocationContext = createContext<{ location: Location; setLocation: (value: Location) => void }>({
   location: { pathname: '', parts: [] }, setLocation: () => {},
@@ -30,15 +25,17 @@ export function usePageLocation(parts: (string | null | undefined | false)[]) {
   }, [pathname, serialized, setLocation]);
 }
 
-export function LocationNavigation() {
+export function LocationNavigation({ inShell = false }: { inShell?: boolean }) {
   const pathname = usePathname();
   const { location } = useContext(LocationContext);
   const parts = location.pathname === pathname ? location.parts : [];
-  const moduleName = modules[pathname] ?? '当前页面';
-  return <nav className="location-navigation" aria-label="当前位置">
-    <Link className="home-link" href="/">← 返回首页</Link>
+  const moduleName = titleForPath(pathname);
+  const group = groupForPath(pathname);
+  return <nav className={inShell ? 'location-navigation fo-breadcrumb' : 'location-navigation'} aria-label="当前位置">
+    {pathname !== '/' && <Link className="home-link" href="/"><ArrowLeftOutlined aria-hidden />返回首页</Link>}
     <ol aria-live="polite">
       <li>{pathname === '/' ? <strong aria-current="page">首页</strong> : <Link href="/">首页</Link>}</li>
+      {inShell && group && <li>{group.label}</li>}
       {pathname !== '/' && <li>{parts.length ? <Link href={pathname}>{moduleName}</Link> : <strong aria-current="page">{moduleName}</strong>}</li>}
       {parts.map((part, index) => <li key={`${index}-${part}`}><span aria-current={index === parts.length - 1 ? 'location' : undefined}>{part}</span></li>)}
     </ol>

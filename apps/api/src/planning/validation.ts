@@ -1,0 +1,10 @@
+import {z} from 'zod';
+import {date} from '../inventory/workflow.validation';
+const key={requestKey:z.uuid()},text=z.string().trim().min(2).max(300),positive=z.string().regex(/^\d{1,12}(\.\d{1,6})?$/).refine(v=>Number(v)>0),nonnegative=z.string().regex(/^\d{1,12}(\.\d{1,6})?$/);
+export const rule=z.object({...key,departmentId:z.uuid(),name:text,version:z.number().int().positive(),notes:text,items:z.array(z.object({productVersionId:z.uuid(),kind:z.enum(['MAKE','BUY']),ownership:z.enum(['COMPANY','CUSTOMER']),quantityScale:z.number().int().min(0).max(4),leadDays:z.number().int().min(0).max(730),minimum:nonnegative,multiple:positive,scrapRate:z.string().regex(/^0(\.\d{1,6})?$/),safetyStock:nonnegative,capacityPerDay:positive.optional(),bomRevisionId:z.uuid().optional(),routingVersionId:z.uuid().optional()}).strict()).min(1).max(300)}).strict();
+export const mps=z.object({...key,departmentId:z.uuid(),name:text,version:z.number().int().positive(),ruleId:z.uuid(),startsOn:date,endsOn:date,bucket:z.enum(['DAY','WEEK','MONTH']),lines:z.array(z.object({kind:z.enum(['ORDER','FORECAST','STOCK']),productVersionId:z.uuid(),quantity:positive,dueDate:date,sourceLineId:z.uuid().optional(),useCustomerMaterial:z.boolean().default(false)}).strict()).min(1).max(200)}).strict();
+export const action=z.object({...key,revision:z.number().int().positive(),note:text}).strict();
+export const run=z.object({...key,asOf:date}).strict();
+export const replay=z.object(key).strict();
+export const convert=z.object({...key,revision:z.number().int().positive(),responsibleId:z.uuid().optional(),note:text}).strict();
+export const list=z.object({page:z.coerce.number().int().positive().default(1),pageSize:z.coerce.number().int().positive().max(100).default(15),q:z.string().max(100).default('')}).strict();
